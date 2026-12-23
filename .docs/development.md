@@ -108,11 +108,11 @@ npm run build   # tsc --noEmit + vite build
 
 ## 日志与埋点
 
-- 输出:JSON 行 → `log.path` + stdout(kratos log)
-- 事件:`startup` `database_seeded` `scheduler_started` `scheduler_applied`
-  `sub_run_done` `sub_run_failed` `api_request` `secret_saved` `shutdown`
-- 字段约定见 `backend/pkg/logger` 的 `Key*` 常量;调用示例:
-  `lg.Infow("sub_run_done", logger.KeyTopic, topic, logger.KeyStatus, "success")`
+- 输出:一行一条文本(`时间 级别 消息 key=value ...`)→ `log.path` + stdout(kratos log)
+- 消息:英文文案描述事件,如 server started / subscription run completed /
+  subscription run failed / HTTP request;字段值(含 error)保持业务原文
+- 字段约定见 `backend/pkg/logger` 包注释;调用示例:
+  `lg.Infow("subscription run completed", "subscription", sub.Name, "duration", elapsed)`
 
 ## 测试
 
@@ -123,7 +123,7 @@ make test    # go test -race ./...
 - `data`:配置聚合读取(`LoadConfig` 回读)、引用保护、密钥加密落库与解密
 - `repository`:配置模型校验表驱动(`model_test.go`);`migrate`:迁移执行与目录完整性(`migrate_test.go`)
 - `crypto`:往返加解密、错误主密钥、缺少主密钥
-- `logger`:JSON 行格式与级别
+- `logger`:文本日志格式(时间 级别 消息 key=value)与级别
 - `tools`:采集工具用 httptest mock;`runner`:并发守卫
 - `agent`:系统/合成提示词组装锚点、标题正文拆分、单份报告短路;`render`:Markdown 转换、HTML 片段直通与防护
 - 不依赖外网与真实密钥

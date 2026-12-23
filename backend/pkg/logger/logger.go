@@ -1,21 +1,27 @@
-// Package logger 基于 kratos log 构建结构化日志:JSON 行写入文件并同步输出到 stdout。
+// Package logger 基于 kratos log 构建可读文本日志:一行一条,写入文件并同步输出到 stdout。
 //
-// 埋点约定(调用方以 keyvals 附加结构化字段):
-//   - 任务:task_run_done(task, trigger, duration, status, targets)
-//   - 推送:secret_saved(name) / 任务级失败 task_run_failed
-//   - 调度:scheduler_started / scheduler_applied / shutdown
-//   - 接入:api_request(method, path, code, duration) 由 server 访问过滤器统一写入
+// 输出格式:
+//
+//	2026-11-12 15:04:05 INFO  server started version=dev subscriptions=3
+//	2026-11-12 15:04:05 WARN  storage space password resolve failed, accessing without password space=archive error="密码未配置"
+//
+// 埋点约定:
+//   - Infow/Warnw(消息, k, v, ...):首参为英文消息文案,其余两两成对渲染为 key=value;
+//     空串或含空格等特殊字符的值自动加引号
+//   - Infof/Warnf(格式串, ...):经 kratos Helper 以 (msg, 文本) 成对传入,渲染为纯文本消息
+//   - 级别即语义:INFO 记成功事件,失败走 WARN/ERROR,不再附加 status 字段
 package logger
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	klog "github.com/go-kratos/kratos/v2/log"
 )
@@ -28,63 +34,104 @@ type Options struct {
 	Level string
 }
 
-// 常用埋点键名,保持调用方字段命名一致。
-const (
-	KeyTopic    = "topic"
-	KeyTrigger  = "trigger"
-	KeyDuration = "duration"
-	KeyStatus   = "status"
-	KeyTargets  = "targets"
-	KeyTo       = "to"
-	KeyMode     = "mode"
-	KeyPath     = "path"
-	KeyMethod   = "method"
-	KeyCode     = "code"
-	KeyCount    = "count"
-)
+// timeLayout 是日志时间戳格式(本地时区,秒级精度)。
+const timeLayout = "2006-01-02 15:04:05"
 
-// jsonLogger 把 kratos 的 keyvals 序列化为单行 JSON。
-type jsonLogger struct {
+// textLogger 把 kratos 的 keyvals 渲染为单行可读文本。
+type textLogger struct {
 	mu sync.Mutex
 	w  io.Writer
 }
 
-// Log 实现 kratos log.Logger:输出 {"ts","level",...keyvals,"msg"}。
-func (l *jsonLogger) Log(level klog.Level, keyvals ...any) error {
-	m := map[string]any{
-		"ts":    time.Now().Format(time.RFC3339),
-		"level": level.String(),
-	}
-	// 约定:Infow(event, k1, v1, ...) —— 奇数个参数时首个为事件名(msg)
+// Log 实现 kratos log.Logger:输出 "时间 级别 消息 key=value ..."。
+func (l *textLogger) Log(level klog.Level, keyvals ...any) error {
+	var b strings.Builder
+	b.WriteString(time.Now().Format(timeLayout))
+	b.WriteByte(' ')
+	b.WriteString(fmt.Sprintf("%-5s", level.String()))
+
+	msg, fields := splitKeyvals(keyvals)
+	b.WriteByte(' ')
+	b.WriteString(msg)
+	appendFields(&b, fields)
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, err := fmt.Fprintln(l.w, b.String())
+	return err
+}
+
+// splitKeyvals 拆出消息文案与结构化字段:
+//   - 奇数个参数(Infow 惯例):首参即消息,其余两两成对;
+//   - 偶数个参数且以 msg 打头(Helper 的 Infof/Warnf 惯例):第二参为消息;
+//   - 其余偶数情况:无消息,全部按字段渲染。
+func splitKeyvals(keyvals []any) (msg string, fields []any) {
 	n := len(keyvals)
-	start := 0
-	if n%2 == 1 {
-		m["msg"] = fmt.Sprint(keyvals[0])
-		start = 1
+	switch {
+	case n == 0:
+		return "(no message)", nil
+	case n%2 == 1:
+		return singleLine(fmt.Sprint(keyvals[0])), keyvals[1:]
+	case n >= 2:
+		if k, ok := keyvals[0].(string); ok && k == klog.DefaultMessageKey {
+			return singleLine(fmt.Sprint(keyvals[1])), keyvals[2:]
+		}
 	}
-	for i := start; i+1 < n; i += 2 {
+	return "", keyvals
+}
+
+// appendFields 以 key=value 追加结构化字段。
+func appendFields(b *strings.Builder, keyvals []any) {
+	for i := 0; i+1 < len(keyvals); i += 2 {
 		key := fmt.Sprint(keyvals[i])
 		if key == "" {
 			key = "key"
 		}
-		m[key] = keyvals[i+1]
+		b.WriteByte(' ')
+		b.WriteString(key)
+		b.WriteByte('=')
+		b.WriteString(fieldValue(keyvals[i+1]))
 	}
+}
 
-	raw, err := json.Marshal(m)
-	if err != nil {
-		return err
+// fieldValue 渲染字段值:string/error 取文本,其余走 fmt;需要时加引号。
+func fieldValue(v any) string {
+	switch t := v.(type) {
+	case string:
+		return quoteIfNeeded(t)
+	case error:
+		return quoteIfNeeded(t.Error())
+	default:
+		return quoteIfNeeded(fmt.Sprint(v))
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	_, err = fmt.Fprintln(l.w, string(raw))
-	return err
+}
+
+// quoteIfNeeded 给空串或含空格/引号/等号/不可见字符的值加 Go 引号。
+func quoteIfNeeded(s string) string {
+	if s == "" {
+		return `""`
+	}
+	needsQuote := strings.ContainsAny(s, ` "'=`) ||
+		strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) })
+	if needsQuote {
+		return strconv.Quote(s)
+	}
+	return s
+}
+
+// singleLine 保证消息单行:含换行/制表等不可见字符时整体转义加引号。
+func singleLine(s string) string {
+	if strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return strconv.Quote(s)
+	}
+	return s
 }
 
 type fileCloser struct{ f *os.File }
 
 func (c *fileCloser) Close() error { return c.f.Close() }
 
-// New 初始化 kratos 日志:JSON 行写入 Path 并同步 stdout。
+// New 初始化 kratos 日志:可读文本写入 Path 并同步 stdout。
 // 返回的 Helper 供全服务使用;Closer 在进程退出时关闭文件(可为 nil)。
 func New(opts Options) (*klog.Helper, io.Closer, error) {
 	level := parseLevel(opts.Level)
@@ -98,8 +145,8 @@ func New(opts Options) (*klog.Helper, io.Closer, error) {
 	}
 
 	out := io.MultiWriter(f, os.Stdout)
-	filtered := klog.NewFilter(&jsonLogger{w: out}, klog.FilterLevel(level))
-	helper := klog.NewHelper(filtered, klog.WithMessageKey("msg"))
+	filtered := klog.NewFilter(&textLogger{w: out}, klog.FilterLevel(level))
+	helper := klog.NewHelper(filtered)
 
 	return helper, &fileCloser{f: f}, nil
 }

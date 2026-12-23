@@ -20,7 +20,7 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"time"
+	"strings"
 
 	klog "github.com/go-kratos/kratos/v2/log"
 
@@ -97,11 +97,11 @@ func main() {
 func serveMain(cfgPath string) {
 	app, cleanup, err := initApp(cfgPath)
 	if err != nil {
-		log.Fatalf("初始化服务失败: %v", err)
+		log.Fatalf("init app failed: %v", err)
 	}
 	defer cleanup()
 	if err := app.Run(); err != nil {
-		log.Fatalf("服务异常退出: %v", err)
+		log.Fatalf("app exited unexpectedly: %v", err)
 	}
 }
 
@@ -109,7 +109,7 @@ func serveMain(cfgPath string) {
 func cliMain(cmd, cfgPath, topicName string) {
 	cli, cleanup, err := initCLI(cfgPath)
 	if err != nil {
-		log.Fatalf("初始化失败: %v", err)
+		log.Fatalf("init failed: %v", err)
 	}
 	defer cleanup()
 
@@ -117,7 +117,7 @@ func cliMain(cmd, cfgPath, topicName string) {
 	if cmd == "migrate" {
 		res := cli.Data.MigrationResult()
 		printMigration(res, cli.Boot.Database.Path)
-		cli.Log.Infow("database_migrated",
+		cli.Log.Infow("database migrated",
 			"db", cli.Boot.Database.Path,
 			"from", res.From,
 			"to", res.To,
@@ -127,12 +127,12 @@ func cliMain(cmd, cfgPath, topicName string) {
 	}
 
 	cfg := loadEffective(cli.Log, cli.Data)
-	cli.Log.Infow("startup",
+	cli.Log.Infow("server started",
 		"version", version,
 		"db", cli.Boot.Database.Path,
 		"log", cli.Boot.Log.Path,
 		"subscriptions", len(cfg.Subscriptions),
-		"schema_version", cli.Data.MigrationResult().To,
+		"schema", cli.Data.MigrationResult().To,
 	)
 
 	switch cmd {
@@ -163,7 +163,7 @@ func printMigration(res data.MigrationResult, dbPath string) {
 func loadEffective(lg *klog.Helper, repo repository.Repository) *repository.Config {
 	cfg, err := repo.LoadConfig(context.Background())
 	if err != nil {
-		lg.Fatalf("加载数据库配置失败: %v", err)
+		lg.Fatalf("load database config failed: %v", err)
 	}
 	return cfg
 }
@@ -184,7 +184,7 @@ func selectSubscriptions(cfg *repository.Config, name string) ([]repository.Subs
 func run(cfg *repository.Config, boot *config.Bootstrap, secrets *config.Resolver, lg *klog.Helper, name string) {
 	subs, err := selectSubscriptions(cfg, name)
 	if err != nil {
-		lg.Fatalf("选择订阅失败: %v", err)
+		lg.Fatalf("select subscription failed: %v", err)
 	}
 
 	// 产物空间集合:站内信投递写入;密码缺失不致命(本地驱动/私钥登录不需要)
@@ -194,11 +194,11 @@ func run(cfg *repository.Config, boot *config.Bootstrap, secrets *config.Resolve
 		space := &cfg.Storage.Spaces[i]
 		password, perr := secrets.StoragePassword(ctx, space.Name, "")
 		if perr != nil {
-			lg.Warnf("storage_password_resolve_failed space=%s err=%v", space.Name, perr)
+			lg.Warnw("storage space password resolve failed, accessing without password", "space", space.Name, "error", perr)
 		}
 		mgr, err := artifact.Build(space, boot.Storage.BaseDir, password)
 		if err != nil {
-			lg.Fatalf("初始化产物空间 %q 失败: %v", space.Name, err)
+			lg.Fatalf("init storage space %q failed: %v", space.Name, err)
 		}
 		spaces.Add(space, mgr)
 	}
@@ -206,18 +206,16 @@ func run(cfg *repository.Config, boot *config.Bootstrap, secrets *config.Resolve
 	r := runner.New(cfg, secrets, spaces, boot.StateDir, lg)
 	var failed []string
 	for _, s := range subs {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.LLM.TimeoutSec)*time.Second)
-		_, _, err := r.RunTask(ctx, s)
-		cancel()
-		if err != nil {
-			lg.Warnf("sub_run_failed subscription=%s err=%v", s.Name, err)
+		// 任务时长由 agent 步数 × 单次模型请求超时封顶,整轮不设额外超时
+		if _, _, err := r.RunTask(context.Background(), s); err != nil {
+			lg.Warnw("subscription run failed", "subscription", s.Name, "error", err)
 			failed = append(failed, s.Name)
 		}
 	}
 	if len(failed) > 0 {
-		lg.Fatalf("执行结束,%d/%d 个订阅失败: %v", len(failed), len(subs), failed)
+		lg.Fatalf("run finished with failures, %d/%d subscriptions failed (%s)", len(failed), len(subs), strings.Join(failed, ", "))
 	}
-	lg.Infow("run_finished", "subscriptions", len(subs))
+	lg.Infow("run finished", "subscriptions", len(subs))
 }
 
 // list 打印配置概览。

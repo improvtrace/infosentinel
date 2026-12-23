@@ -31,7 +31,7 @@ type BootstrapDatabase struct {
 
 // BootstrapLog 是日志引导项。
 type BootstrapLog struct {
-	// Path 是日志文件路径(JSON 行,同时输出到 stdout)。
+	// Path 是日志文件路径(一行一条文本日志,同时输出到 stdout)。
 	Path string `yaml:"path"`
 	// Level 是日志级别:DEBUG / INFO / WARN / ERROR。
 	Level string `yaml:"level"`

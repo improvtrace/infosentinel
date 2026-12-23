@@ -118,7 +118,7 @@ ent 标准版本化迁移(Atlas 引擎),schema 与迁移同源:
 |---|---|
 | HTTP 传输 | `khttp.NewServer(khttp.Address(addr), khttp.Filter(accessLog))`;`srv.Route("/api")` + `GET/POST/PUT/DELETE("/path/{name}", handler)` |
 | 静态资源 | `srv.HandlePrefix("/", spaHandler)`(未命中回退 index.html) |
-| 日志 | `klog.NewHelper(klog.NewFilter(jsonLogger, klog.FilterLevel(...)))`,JSON 行落文件 + stdout |
+| 日志 | `klog.NewHelper(klog.NewFilter(textLogger, klog.FilterLevel(...)))`,一行一条文本落文件 + stdout |
 | 生命周期 | `kratos.New(kratos.Server(httpSrv), kratos.AfterStop(...))`;`app.Run()` 内置信号处理与优雅退出(wire 注入的 `newApp` 组装) |
 
 ## 一轮订阅的执行流程

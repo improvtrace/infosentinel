@@ -24,7 +24,7 @@
 database:
   path: ".tests/data/infosentinel.db"   # SQLite 文件,业务配置唯一事实源
 log:
-  path: ".tests/logs/infosentinel.log"  # JSON 行日志
+  path: ".tests/logs/infosentinel.log"  # 文本日志(一行一条,同步输出到 stdout)
   level: "INFO"                         # DEBUG / INFO / WARN / ERROR
 storage:
   base_dir: ".tests/artifacts"          # 产物空间本地磁盘根目录(推荐绝对路径)
@@ -75,7 +75,7 @@ RSS 地址、筛选阈值等直接写在主题 prompt 里、经工具参数传�
 |---|---|---|
 | `base_url` | `https://api.deepseek.com` | 智谱 `https://open.bigmodel.cn/api/paas/v4`、OpenAI `https://api.openai.com/v1`、方舟 `https://ark.cn-beijing.volces.com/api/v3` |
 | `model` | `deepseek-chat` | 模型名 |
-| `temperature` / `timeout_sec` / `max_step` | 0.3 / 300 / 25 | 采样温度 / 单次请求超时(秒)/ agent 最大循环步数 |
+| `temperature` / `timeout_sec` / `max_step` | 0.3 / 300 / 25 | 采样温度 / 单次模型请求超时(秒,仅作用于单次请求,整轮任务无额外总超时)/ agent 最大循环步数 |
 
 API Key 不在模型配置里:在「配置 → 全局设置」中填写并加密保存(名称 `llm.api_key`)。
 

@@ -1,4 +1,9 @@
-// Package scheduler 按 cron 表达式调度订阅(一订阅一表达式),优雅退出。
+// Package scheduler 按 cron 表达式调度订阅(一订阅一表达式),停机取消在跑任务。
+//
+// 任务时长不设整轮超时:由执行器自身封顶(agent 步数上限 × 单次模型请求超时);
+// cron 每个 job 独立 goroutine,慢任务不阻塞其他订阅与后续调度,
+// 同订阅重入由 runner 的防并发守卫拦截。Stop 取消在跑任务并等待退出,
+// 供进程停机与配置热重载快速收尾。
 package scheduler
 
 import (
@@ -6,6 +11,8 @@ import (
 	"fmt"
 	"log"
 	"time"
+
+	klog "github.com/go-kratos/kratos/v2/log"
 
 	"github.com/robfig/cron/v3"
 )
@@ -16,7 +23,7 @@ type Job struct {
 	Name string
 	// Schedule 是 cron 表达式(五段)。
 	Schedule string
-	// Run 是订阅执行函数,由调度器包一层超时控制。
+	// Run 是订阅执行函数,使用调度器的可取消 context(Stop 时取消)。
 	Run func(ctx context.Context) error
 }
 
@@ -30,8 +37,10 @@ type NextRun struct {
 // Scheduler 包装 robfig/cron。
 type Scheduler struct {
 	c       *cron.Cron
-	timeout time.Duration // 单轮任务的超时上限
-	regs    []regEntry    // 已注册的订阅条目
+	baseCtx context.Context    // 在跑任务的运行 context,Stop 时取消
+	cancel  context.CancelFunc // 取消 baseCtx
+	regs    []regEntry         // 已注册的订阅条目
+	log     *klog.Helper       // 任务失败日志;WithLogger 注入,缺省走标准 log
 }
 
 type regEntry struct {
@@ -39,12 +48,14 @@ type regEntry struct {
 	id cron.EntryID
 }
 
-// New 创建调度器;timeout 为每轮任务的执行超时(通常取 llm.timeout_sec)。
-func New(timeout time.Duration) *Scheduler {
+// New 创建调度器。
+func New() *Scheduler {
+	ctx, cancel := context.WithCancel(context.Background())
 	return &Scheduler{
 		// 标准五段表达式;按本地时区调度
 		c:       cron.New(cron.WithLocation(time.Local)),
-		timeout: timeout,
+		baseCtx: ctx,
+		cancel:  cancel,
 	}
 }
 
@@ -54,15 +65,7 @@ func (s *Scheduler) Start(jobs []Job) ([]NextRun, error) {
 	s.regs = s.regs[:0]
 
 	for _, j := range jobs {
-		run, name := j.Run, j.Name
-		wrapped := func() {
-			// 每轮任务独立超时,避免慢轮询阻塞后续调度
-			ctx, cancel := context.WithTimeout(context.Background(), s.timeout)
-			defer cancel()
-			if err := run(ctx); err != nil {
-				log.Printf("[scheduler] 订阅 %s 执行失败: %v", name, err)
-			}
-		}
+		wrapped := s.runJob(j.Name, j.Run)
 		id, err := s.c.AddFunc(j.Schedule, wrapped)
 		if err != nil {
 			s.c.Stop()
@@ -73,6 +76,26 @@ func (s *Scheduler) Start(jobs []Job) ([]NextRun, error) {
 
 	s.c.Start()
 	return s.NextRuns(), nil
+}
+
+// WithLogger 注入日志 Helper,任务失败以统一文本格式记录(供 provider 组装时传入)。
+func (s *Scheduler) WithLogger(lg *klog.Helper) *Scheduler {
+	s.log = lg
+	return s
+}
+
+// runJob 包装单次任务执行:统一使用调度器的可取消 context,
+// 失败仅记日志(cron 不感知执行结果)。
+func (s *Scheduler) runJob(name string, run func(ctx context.Context) error) func() {
+	return func() {
+		if err := run(s.baseCtx); err != nil {
+			if s.log != nil {
+				s.log.Warnw("subscription run failed", "subscription", name, "error", err)
+			} else {
+				log.Printf("[scheduler] subscription %s run failed: %v", name, err)
+			}
+		}
+	}
 }
 
 // NextRuns 返回全部订阅的下次触发时间(每次运行后自动更新)。
@@ -86,7 +109,8 @@ func (s *Scheduler) NextRuns() []NextRun {
 	return out
 }
 
-// Stop 停止调度并等待运行中的任务结束。
+// Stop 取消在跑任务并停止调度,返回的 context 在全部任务退出后关闭。
 func (s *Scheduler) Stop() context.Context {
+	s.cancel()
 	return s.c.Stop()
 }

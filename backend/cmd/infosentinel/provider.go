@@ -55,13 +55,13 @@ func newApp(
 	secrets *config.Resolver,
 	lg *klog.Helper,
 ) (*kratos.App, func(), error) {
-	lg.Infow("startup",
+	lg.Infow("server started",
 		"version", version,
 		"db", boot.Database.Path,
 		"log", boot.Log.Path,
 		"storage", boot.Storage.BaseDir,
 		"subscriptions", len(cfg.Subscriptions),
-		"schema_version", d.MigrationResult().To,
+		"schema", d.MigrationResult().To,
 	)
 
 	// buildArtifacts 按配置构建产物空间集合(逐空间;热重载时随配置重建)。
@@ -71,7 +71,7 @@ func newApp(
 			space := &c.Storage.Spaces[i]
 			pass, err := secrets.StoragePassword(context.Background(), space.Name, "")
 			if err != nil {
-				lg.Warnf("storage_password_resolve_failed space=%s err=%v", space.Name, err)
+				lg.Warnw("storage space password resolve failed, accessing without password", "space", space.Name, "error", err)
 				pass = ""
 			}
 			mgr, err := artifact.Build(space, boot.Storage.BaseDir, pass)
@@ -98,12 +98,16 @@ func newApp(
 
 	logNexts := func(nexts []scheduler.NextRun) {
 		for _, nr := range nexts {
-			lg.Infow("schedule_registered", "subscription", nr.Subscription, "cron", nr.Cron, "next", nr.Next.Format(time.RFC3339))
+			lg.Infow("subscription scheduled",
+				"subscription", nr.Subscription,
+				"cron", nr.Cron,
+				"next", nr.Next.Format(time.DateTime),
+			)
 		}
 	}
 
 	startScheduler := func(c *repository.Config, rn *runner.Runner) (*scheduler.Scheduler, []scheduler.NextRun, error) {
-		s := scheduler.New(time.Duration(c.LLM.TimeoutSec) * time.Second)
+		s := scheduler.New().WithLogger(lg)
 		jobs := make([]scheduler.Job, 0, len(c.Subscriptions))
 		for _, sub := range c.Subscriptions {
 			jobs = append(jobs, scheduler.Job{
@@ -130,7 +134,7 @@ func newApp(
 		return nil, nil, fmt.Errorf("启动调度失败: %w", err)
 	}
 	sched = s0
-	lg.Infow("scheduler_started", "subscriptions", len(cfg.Subscriptions), "rules", len(nexts))
+	lg.Infow("scheduler started", "subscriptions", len(cfg.Subscriptions))
 	logNexts(nexts)
 
 	// 监听地址取当前生效配置(来自数据库);变更后需重启进程生效
@@ -168,10 +172,8 @@ func newApp(
 			}
 			// 后台执行:立即返回,进度通过运行记录与订阅页查看
 			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), time.Duration(c.LLM.TimeoutSec)*time.Second)
-				defer cancel()
-				if err := rn.RecordedJob(*sub, repo, repository.RunTriggerManual)(ctx); err != nil {
-					lg.Warnf("sub_run_failed subscription=%s trigger=manual err=%v", name, err)
+				if err := rn.RecordedJob(*sub, repo, repository.RunTriggerManual)(context.Background()); err != nil {
+					lg.Warnw("subscription run failed", "subscription", name, "trigger", "manual", "error", err)
 				}
 			}()
 			return nil
@@ -286,7 +288,7 @@ func newApp(
 			mu.Lock()
 			curCfg, curRun, curArts, sched = c, rn, arts, newS
 			mu.Unlock()
-			lg.Infow("scheduler_applied", "subscriptions", len(c.Subscriptions), "rules", len(nx))
+			lg.Infow("config reloaded, scheduler rebuilt", "subscriptions", len(c.Subscriptions))
 			logNexts(nx)
 			return nil
 		},
@@ -300,16 +302,16 @@ func newApp(
 		kratos.Logger(lg.Logger()),
 		kratos.AfterStop(func(context.Context) error {
 			stopScheduler()
-			lg.Infow("shutdown")
+			lg.Infow("server stopped")
 			return nil
 		}),
 	}
 	if webEnabled {
 		opts = append(opts, kratos.Server(server.New(deps, addr)))
-		lg.Infow("web_started", "addr", addr)
+		lg.Infow("web UI started", "addr", addr)
 	} else {
 		// 无 HTTP 界面时仍保持进程常驻,仅调度任务;kratos 自带信号等待
-		lg.Infow("web_disabled")
+		lg.Infow("web UI disabled, schedule-only mode")
 	}
 
 	return kratos.New(opts...), func() {}, nil

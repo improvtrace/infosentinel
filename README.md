@@ -12,7 +12,7 @@
 - **ent ORM + 版本化迁移(Atlas)**:schema 即代码,`make migrate-diff` 生成迁移文件(atlas.sum 完整性校验),启动时经 atlas Executor 执行并记录 `atlas_schema_revisions`,幂等、断点续跑;也可用 `migrate` 子命令单独执行(内置默认配置随迁移写入)
 - **repository 分层**:`repository/` 每表一个接口文件 + 业务配置模型(`model.go`),`repository/data`(ent)每表一个实现文件;`schema/` 与 `migrate/` 独立于 ent 生成代码
 - **敏感数据加密**:模型 API Key / SMTP 授权码在界面填写,AES-256-GCM 加密入库(主密钥 `INFOSENTINEL_ENCRYPT_KEY`)
-- **结构化日志**:kratos log 输出 JSON 到文件与 stdout,含 API 访问、订阅运行、调度、密钥操作埋点
+- **可读文本日志**:一行一条(`时间 级别 消息 key=value`),写文件并同步 stdout,含 API 访问、订阅运行、调度、密钥操作埋点
 - **现代管理界面**:React + TypeScript + Tailwind(参考 DeepSeek Harness 的侧边栏与深色开发者审美),含 Toast 反馈、暗色自适应
 - **一键打包与安装**:`make package` 产出 tar.gz(含 install/uninstall/systemd),统一安装到 `/usr/local/infosentinel/`
 
@@ -58,7 +58,7 @@ sudo ./scripts/uninstall.sh        # 卸载(保留数据);--purge 连数据一�
 └── .tests/                 运行时依赖与输出(config.yaml 默认指向)
     ├── data/infosentinel.db  SQLite 配置数据库
     ├── data/state/           订阅去重状态(<topic>.json)
-    ├── logs/infosentinel.log JSON 结构化日志
+    ├── logs/infosentinel.log 文本日志(一行一条)
     └── artifacts/            产物空间(本地磁盘根目录,storage.base_dir)
 ```
 
@@ -93,7 +93,7 @@ backend/
 backend/pkg/
   tools/                  内置采集工具 + 订阅级去重状态
   crypto/                 AES-256-GCM 敏感数据加密
-  logger/                 kratos log JSON 文件日志
+  logger/                 kratos log 文本文件日志
   storage/                产物存储抽象接口(local / sftp / ftp 驱动)
   render/                 报告正文 → 独立 HTML 文档(Markdown 转换 / HTML 片段直通,邮件与产物共用)
 hack/                     构建与部署脚本(gen/wire/build/test/package/deploy)

@@ -112,11 +112,11 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		rw := &statusWriter{ResponseWriter: w, code: http.StatusOK}
 		next.ServeHTTP(rw, req)
 		s.d.Log.Infow(
-			"api_request",
-			logger.KeyMethod, req.Method,
-			logger.KeyPath, req.URL.Path,
-			logger.KeyCode, rw.code,
-			logger.KeyDuration, time.Since(start).Round(time.Microsecond).String(),
+			"HTTP request",
+			"method", req.Method,
+			"path", req.URL.Path,
+			"code", rw.code,
+			"duration", time.Since(start).Round(time.Microsecond).String(),
 		)
 	})
 }
@@ -543,7 +543,7 @@ func (s *Server) putSettings(ctx khttp.Context) error {
 				if err := s.d.Repo.SetSecret(ctx, config.SpacePasswordName(name), pass); err != nil {
 					return err
 				}
-				s.d.Log.Infow("secret_saved", "name", config.SpacePasswordName(name))
+				s.d.Log.Infow("storage space password saved", "space", config.SpacePasswordName(name))
 			}
 			return nil
 		}
@@ -559,7 +559,7 @@ func (s *Server) putSettings(ctx khttp.Context) error {
 		if err := s.d.Repo.SetSecret(ctx, secretName, secret); err != nil {
 			return apiError(ctx, http.StatusBadRequest, err)
 		}
-		s.d.Log.Infow("secret_saved", "name", secretName)
+		s.d.Log.Infow("secret saved", "name", secretName)
 	}
 	if persistSecrets != nil {
 		if err := persistSecrets(); err != nil {

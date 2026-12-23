@@ -4,6 +4,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -73,6 +74,15 @@ func (r *Runner) withSlot(keys []string, fn func() error) error {
 	return fn()
 }
 
+// recordCtxTimeout 是运行记录读写的独立超时:与运行 context 解耦,
+// 运行被取消/超时后记录仍能收尾,不留僵尸 running。
+const recordCtxTimeout = 10 * time.Second
+
+// recordCtx 返回运行记录读写用的独立 context。
+func recordCtx() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), recordCtxTimeout)
+}
+
 // RecordedJob 返回带防并发守卫与运行记录的订阅执行函数,
 // 供 scheduler 定时触发与 web 手动触发共用。
 // runs 为 nil 时只做防并发守卫,不记录运行历史。
@@ -81,28 +91,46 @@ func (r *Runner) RecordedJob(sub repository.Subscription, runs repository.RunRep
 		return r.withSlot(slotKeys(sub), func() error {
 			var runID int64
 			if runs != nil {
-				id, err := runs.StartRun(ctx, sub.Name, trigger)
+				rctx, cancel := recordCtx()
+				id, err := runs.StartRun(rctx, sub.Name, trigger)
+				cancel()
 				if err != nil {
-					r.log.Warnf("run_record_start_failed subscription=%s err=%v", sub.Name, err)
+					r.log.Warnw("run record start failed, execution unaffected",
+						"subscription", sub.Name, "error", err)
 				} else {
 					runID = id
 				}
 			}
 			digest, artifacts, err := r.RunTask(ctx, sub)
 			if runs != nil && runID > 0 {
+				// 独立 context 收尾:运行 ctx 可能已取消/超时
+				rctx, cancel := recordCtx()
 				var ferr error
 				if err != nil {
-					ferr = runs.FinishRun(ctx, runID, err, "", "", nil)
+					ferr = runs.FinishRun(rctx, runID, runError(err), "", "", nil)
 				} else {
-					ferr = runs.FinishRun(ctx, runID, nil, digest.Subject, digest.Body, artifacts)
+					ferr = runs.FinishRun(rctx, runID, nil, digest.Subject, digest.Body, artifacts)
 				}
+				cancel()
 				if ferr != nil {
-					r.log.Warnf("run_record_finish_failed subscription=%s err=%v", sub.Name, ferr)
+					r.log.Warnw("run record finish failed",
+						"subscription", sub.Name, "error", ferr)
 				}
 			}
 			return err
 		})
 	}
+}
+
+// runError 转译运行失败的记录文案:运行被取消/超时时给出可读原因。
+func runError(err error) error {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return fmt.Errorf("任务已取消(停机或配置重载): %w", err)
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("任务超时: %w", err)
+	}
+	return err
 }
 
 // slotKeys 返回订阅执行的防并发键:订阅名 + 全部关联主题名。
@@ -137,12 +165,16 @@ func (r *Runner) RunTask(ctx context.Context, sub repository.Subscription) (*age
 	// 回退为一主题一组(逐主题采集),保证流程总能走通
 	groups, err := agent.PlanGroups(ctx, r.cfg, apiKey, topics)
 	if err != nil {
-		r.log.Warnf("intent_plan_failed subscription=%s err=%v;回退为逐主题采集", sub.Name, err)
+		r.log.Warnw("intent planning failed, falling back to per-topic collection",
+			"subscription", sub.Name, "error", err)
 		groups = singleTopicGroups(topics)
 	}
 	for _, g := range groups {
-		r.log.Infof("intent_group subscription=%s group=%q topics=%s",
-			sub.Name, g.Name, strings.Join(topicNamesOf(g), ","))
+		r.log.Infow("intent group planned",
+			"subscription", sub.Name,
+			"group", g.Name,
+			"topics", strings.Join(topicNamesOf(g), ","),
+		)
 	}
 
 	// 逐组采集(子任务):组内主题共享一次采集与合并的去重状态,
@@ -174,12 +206,11 @@ func (r *Runner) RunTask(ctx context.Context, sub repository.Subscription) (*age
 		stores = append(stores, store)
 		parts = append(parts, digest)
 		r.log.Infow(
-			"group_run_done",
-			logger.KeyTopic, sub.Name,
+			"group collection completed",
+			"subscription", sub.Name,
 			"group", g.Name,
-			logger.KeyDuration, time.Since(groupStart).Round(time.Millisecond).String(),
-			logger.KeyCount, len(g.Topics),
-			logger.KeyStatus, "success",
+			"topics", len(g.Topics),
+			"duration", time.Since(groupStart).Round(time.Millisecond).String(),
 		)
 	}
 
@@ -223,15 +254,14 @@ func (r *Runner) RunTask(ctx context.Context, sub repository.Subscription) (*age
 	}
 	for _, store := range stores {
 		if err := store.Save(time.Now()); err != nil {
-			r.log.Warnf("sub_state_save_failed err=%v", err)
+			r.log.Warnw("dedup state save failed, next run may repeat items", "error", err)
 		}
 	}
 	r.log.Infow(
-		"sub_run_done",
-		logger.KeyTopic, sub.Name,
-		logger.KeyDuration, time.Since(start).Round(time.Millisecond).String(),
-		logger.KeyTargets, len(sub.Targets),
-		logger.KeyStatus, "success",
+		"subscription run completed",
+		"subscription", sub.Name,
+		"targets", len(sub.Targets),
+		"duration", time.Since(start).Round(time.Millisecond).String(),
 	)
 	return digest, artifacts, nil
 }
