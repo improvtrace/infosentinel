@@ -3,25 +3,25 @@
 @tailwind utilities;
 
 /* ============================================================
-   InfoSentinel 设计体系 —— 「塔台」控制室
-   结构靠 1px 细线与留白表达,不依赖投影与渐变;
-   单一钴蓝强调色只用于交互与焦点;状态色只用于状态。
-   亮色 = 冷瓷昼间(商务),暗色 = 深港蓝灰(科技)。
+   InfoSentinel design system - the "tower" control room
+   Structure is expressed with 1px hairlines and whitespace, not shadows or gradients;
+   a single cobalt accent is reserved for interaction and focus; status colors only for status.
+   Light = cool porcelain daytime (business), dark = deep-harbor blue-gray (tech).
    ============================================================ */
 
 @layer base {
   :root {
     color-scheme: light dark;
 
-    /* 语义色(rgb 三元组,供 Tailwind 走 alpha) */
-    --c-bg: 244 246 250; /* 冷瓷 */
+    /* Semantic colors (RGB triplets so Tailwind can apply alpha) */
+    --c-bg: 244 246 250; /* cool porcelain */
     --c-surface: 255 255 255;
     --c-raised: 255 255 255;
-    --c-ink: 23 32 47; /* 石墨墨色 */
+    --c-ink: 23 32 47; /* graphite ink */
     --c-dim: 85 97 122;
     --c-ghost: 133 146 169;
-    --c-accent: 36 86 214; /* 钴蓝:链接 / 活动态 */
-    --c-strong: 31 78 197; /* 主按钮填充 */
+    --c-accent: 36 86 214; /* cobalt blue: links / active state */
+    --c-strong: 31 78 197; /* primary button fill */
     --c-ok: 12 143 93;
     --c-warn: 176 92 8;
     --c-bad: 202 44 66;

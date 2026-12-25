@@ -6,102 +6,135 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cloudwego/eino-ext/components/tool/duckduckgo/ddgsearch"
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/components/tool/utils"
+
+	"github.com/tomasgdl/infosentinel/backend/pkg/search"
 )
 
-// 搜索工具内置参数(无全局配置)。
-const (
-	// searchRegion 是 DuckDuckGo 结果区域(cn-zh 偏中文结果)。
-	searchRegion = "cn-zh"
-	// searchMaxResults 是单次搜索返回的最大结果数。
-	searchMaxResults = 8
-)
+// searchMaxResults is the maximum number of results a single search returns.
+const searchMaxResults = 8
 
-// searchResultItem 是返回给 LLM 的单条搜索结果。
+// searchSummaryChars is the number of characters at which a single result's
+// summary is truncated (the search service's summaries are model-facing and long).
+const searchSummaryChars = 400
+
+// searchResultItem is a single search result returned to the LLM.
 type searchResultItem struct {
 	Title       string `json:"title"`
 	URL         string `json:"url"`
 	Description string `json:"description"`
+	Published   string `json:"published,omitempty"` // RFC3339, empty when unknown
+	Site        string `json:"site,omitempty"`
 }
 
-// searchToolParams 是 search_web 工具的参数。
+// searchToolParams holds the parameters of the search_web tool.
 type searchToolParams struct {
-	// Query 是搜索关键词
+	// Query is the search keywords
 	Query string `json:"query" jsonschema_description:"search query keywords"`
-	// TimeRange 限定时间范围:d(一天)/ w(一周)/ m(一月),默认 w
+	// TimeRange limits the time range: d (one day) / w (one week) / m (one month); defaults to w
 	TimeRange string `json:"time_range,omitempty" jsonschema_description:"result time range: d=day, w=week, m=month; default w"`
 }
 
-// searchTool 持有 search_web 工具的依赖。
+// searchTool holds the dependencies of the search_web tool.
 type searchTool struct {
-	ddgs  *ddgsearch.DDGS
-	store *SeenStore
-	nowFn func() time.Time
+	provider search.Provider
+	store    *SeenStore
+	nowFn    func() time.Time
 }
 
-// NewSearchTool 创建 search_web 工具:基于 DuckDuckGo 的网络搜索(无需 API Key)。
-func NewSearchTool(store *SeenStore) (tool.InvokableTool, error) {
-	ddgs, err := ddgsearch.New(&ddgsearch.Config{
-		// Region/SafeSearch 等筛选在每次 Search 的 SearchParams 中传入
-		Timeout: 0, // 走库默认;外层 agent 请求带 ctx 超时
-	})
-	if err != nil {
-		return nil, fmt.Errorf("初始化 duckduckgo 搜索: %w", err)
+// NewSearchTool creates the search_web tool: it searches recent web news through
+// the injected search service provider and returns a result list filtered by time
+// range and dedup state. The provider is built by the caller from configuration
+// (including circuit breaking and fallback); the store is used for dedup.
+func NewSearchTool(provider search.Provider, store *SeenStore) (tool.InvokableTool, error) {
+	if provider == nil {
+		return nil, fmt.Errorf("search_web: search service provider is nil")
 	}
-	t := &searchTool{ddgs: ddgs, store: store, nowFn: time.Now}
+	t := &searchTool{provider: provider, store: store, nowFn: time.Now}
 	return utils.InferTool(
 		"search_web",
-		"Search the web with DuckDuckGo for recent news, articles and releases about a topic. "+
-			"Returns a list of results with title, url and short description.",
+		"Search the web for recent news, articles and releases about a topic. "+
+			"Returns a list of results with title, url and a short description. "+
+			"If the result reports an error, the search service is unavailable this run: "+
+			"do not retry, switch to other channels instead.",
 		t.invoke,
 	)
 }
 
-// invoke 执行搜索并做去重过滤。
+// invoke runs the search and applies the dedup filter.
 func (t *searchTool) invoke(ctx context.Context, params *searchToolParams) (string, error) {
-	if strings.TrimSpace(params.Query) == "" {
+	query := strings.TrimSpace(params.Query)
+	if query == "" {
 		return friendlyResult(map[string]any{"error": "query must not be empty"}), nil
 	}
-	tr := ddgsearch.TimeRange(params.TimeRange)
-	switch tr {
-	case ddgsearch.TimeRangeDay, ddgsearch.TimeRangeWeek, ddgsearch.TimeRangeMonth:
-	case "":
-		tr = ddgsearch.TimeRangeWeek
-	default:
-		return friendlyResult(map[string]any{"error": "time_range must be one of: d, w, m"}), nil
+	after, err := timeRangeStart(params.TimeRange)
+	if err != nil {
+		return friendlyResult(map[string]any{"error": err.Error()}), nil
 	}
 
-	resp, err := t.ddgs.Search(ctx, &ddgsearch.SearchParams{
-		Query:      params.Query,
-		Region:     ddgsearch.Region(searchRegion),
-		SafeSearch: ddgsearch.SafeSearchModerate,
-		MaxResults: searchMaxResults,
-		TimeRange:  tr,
+	results, err := t.provider.Search(ctx, search.Query{
+		Text:  query,
+		After: after,
+		Count: searchMaxResults,
 	})
 	if err != nil {
-		return friendlyResult(map[string]any{"error": fmt.Sprintf("search failed: %v", err)}), nil
+		// The failure is returned to the LLM, together with an explicit instruction
+		// not to retry: when the service is unavailable retrying only wastes time,
+		// so it should turn to other channels instead
+		return friendlyResult(map[string]any{
+			"error": fmt.Sprintf("search failed: %v", err),
+			"note":  "搜索渠道本轮不可用,不要重试 search_web;请改用其他渠道,或直接进入总结",
+		}), nil
 	}
 
+	items := t.filter(results)
+	if len(items) == 0 {
+		note := "no results for this query"
+		if len(results) > 0 {
+			note = "no new results (all filtered as already reported)"
+		}
+		return friendlyResult(map[string]any{"results": []searchResultItem{}, "note": note}), nil
+	}
+	return friendlyResult(map[string]any{"results": items}), nil
+}
+
+// timeRangeStart converts time_range (d/w/m, default w) into the lower bound on publish time.
+func timeRangeStart(timeRange string) (*time.Time, error) {
+	var span time.Duration
+	switch timeRange {
+	case "d":
+		span = 24 * time.Hour
+	case "w", "":
+		span = 7 * 24 * time.Hour
+	case "m":
+		span = 30 * 24 * time.Hour
+	default:
+		return nil, fmt.Errorf("time_range must be one of: d, w, m")
+	}
+	start := time.Now().Add(-span)
+	return &start, nil
+}
+
+// filter drops links that are already in the dedup state, maps the results into
+// the structure returned to the LLM, and marks the new links.
+func (t *searchTool) filter(results []search.Result) []searchResultItem {
 	now := t.nowFn()
-	items := make([]searchResultItem, 0, searchMaxResults)
-	links := make([]string, 0, searchMaxResults)
-	for _, r := range resp.Results {
-		if len(t.store.Filter([]string{r.URL})) == 0 {
+	items := make([]searchResultItem, 0, len(results))
+	links := make([]string, 0, len(results))
+	for _, r := range results {
+		if r.URL == "" || len(t.store.Filter([]string{r.URL})) == 0 {
 			continue
 		}
 		links = append(links, r.URL)
 		items = append(items, searchResultItem{
 			Title:       r.Title,
 			URL:         r.URL,
-			Description: truncate(r.Description, 300),
+			Description: truncate(r.Summary, searchSummaryChars),
+			Published:   formatTimePtr(r.PublishedAt),
+			Site:        r.SiteName,
 		})
 	}
 	t.store.Mark(links, now)
-
-	if len(items) == 0 {
-		return friendlyResult(map[string]any{"results": []searchResultItem{}, "note": "no new results (all filtered as already reported)"}), nil
-	}
-	return friendlyResult(map[string]any{"results": items}), nil
+	return items
 }

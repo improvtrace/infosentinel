@@ -1,12 +1,12 @@
 /** @type {import('tailwindcss').Config} */
 export default {
-  // 主题切换由 CSS 变量承担(@media prefers-color-scheme),不再依赖 dark: 前缀
+  // Theme switching is driven by CSS variables (@media prefers-color-scheme); the dark: prefix is no longer used
   darkMode: 'media',
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
       colors: {
-        // 语义令牌:亮/暗主题各自映射到同一套语义,页面代码不感知主题
+        // Semantic tokens: the light and dark themes each map onto the same set of semantics, so page code is theme-agnostic
         bg: 'rgb(var(--c-bg) / <alpha-value>)',
         surface: 'rgb(var(--c-surface) / <alpha-value>)',
         raised: 'rgb(var(--c-raised) / <alpha-value>)',
@@ -18,7 +18,7 @@ export default {
         ok: 'rgb(var(--c-ok) / <alpha-value>)',
         warn: 'rgb(var(--c-warn) / <alpha-value>)',
         bad: 'rgb(var(--c-bad) / <alpha-value>)',
-        // 预混合的结构色(细线 / 软底),不走 alpha
+        // Pre-mixed structural colors (hairlines / soft backgrounds) that bypass alpha
         line: 'var(--line)',
         'line-strong': 'var(--line-strong)',
         'code-bg': 'var(--code-bg)',

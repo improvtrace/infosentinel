@@ -50,6 +50,15 @@ func (r *Runner) IsRunning(name string) bool {
 	return ok
 }
 
+// AnyRunning 返回是否有任何订阅正在执行。
+// 配置热重载会用新的执行器替换当前的:在跑的任务对新执行器不可见,
+// 并发守卫随之失效,所以有任务在跑时不应重载。
+func (r *Runner) AnyRunning() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.running) > 0
+}
+
 // withSlot 占用全部键对应的执行槽位后运行 fn;任一键已有实例在跑时直接报错。
 // 键 = 订阅名 + 关联主题名:同订阅防重入,同主题跨订阅互斥(去重状态文件共享)。
 func (r *Runner) withSlot(keys []string, fn func() error) error {
@@ -89,6 +98,7 @@ func recordCtx() (context.Context, context.CancelFunc) {
 func (r *Runner) RecordedJob(sub repository.Subscription, runs repository.RunRepository, trigger string) func(ctx context.Context) error {
 	return func(ctx context.Context) error {
 		return r.withSlot(slotKeys(sub), func() error {
+			start := time.Now()
 			var runID int64
 			if runs != nil {
 				rctx, cancel := recordCtx()
@@ -104,13 +114,14 @@ func (r *Runner) RecordedJob(sub repository.Subscription, runs repository.RunRep
 			digest, artifacts, err := r.RunTask(ctx, sub)
 			if runs != nil && runID > 0 {
 				// 独立 context 收尾:运行 ctx 可能已取消/超时
-				rctx, cancel := recordCtx()
-				var ferr error
+				result := repository.RunResult{Artifacts: artifacts, Duration: time.Since(start)}
 				if err != nil {
-					ferr = runs.FinishRun(rctx, runID, runError(err), "", "", nil)
-				} else {
-					ferr = runs.FinishRun(rctx, runID, nil, digest.Subject, digest.Body, artifacts)
+					result.Err = runError(err)
+				} else if digest != nil {
+					result.Subject, result.Body = digest.Subject, digest.Body
 				}
+				rctx, cancel := recordCtx()
+				ferr := runs.FinishRun(rctx, runID, result)
 				cancel()
 				if ferr != nil {
 					r.log.Warnw("run record finish failed",
@@ -147,6 +158,18 @@ func (r *Runner) RunTask(ctx context.Context, sub repository.Subscription) (*age
 	start := time.Now()
 
 	apiKey, err := r.secrets.LLMAPIKey(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	// 授权码在采集前解析:smtp 模式下缺授权码应当立即失败,而不是采集完才发现
+	var smtpPassword string
+	if r.cfg.Mailer.Type == repository.MailerTypeSMTP {
+		if smtpPassword, err = r.secrets.SMTPPassword(ctx); err != nil {
+			return nil, nil, fmt.Errorf("解析 SMTP 授权码: %w", err)
+		}
+	}
+	// 搜索服务每次运行重新构建:熔断按运行计,上一轮的失败不影响这一轮
+	searchChain, err := BuildSearchChain(ctx, SearchDeps{Cfg: r.cfg, Secrets: r.secrets, Log: r.log})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -190,11 +213,17 @@ func (r *Runner) RunTask(ctx context.Context, sub repository.Subscription) (*age
 			return nil, nil, fmt.Errorf("加载去重状态: %w", err)
 		}
 
-		toolList, err := agent.BuildTools(store)
+		toolList, err := agent.BuildTools(store, searchChain, r.log)
 		if err != nil {
 			return nil, nil, fmt.Errorf("构建工具集: %w", err)
 		}
-		a, err := agent.New(ctx, r.cfg, &g, apiKey, toolList)
+		group := g
+		a, err := agent.New(ctx, r.cfg, agent.Options{
+			Group:  &group,
+			APIKey: apiKey,
+			Tools:  toolList,
+			Log:    r.log,
+		})
 		if err != nil {
 			return nil, nil, fmt.Errorf("创建 agent: %w", err)
 		}
@@ -222,7 +251,6 @@ func (r *Runner) RunTask(ctx context.Context, sub repository.Subscription) (*age
 
 	// 推送到全部目标:单个目标失败不影响其他目标,最后汇总报错;
 	// 站内信模式收集写入的产物 DSN,记入运行记录
-	smtpPassword, _ := r.secrets.SMTPPassword(ctx) // 非 smtp 模式可为空
 	var pushErrs []error
 	var artifacts []string
 	for _, ref := range sub.Targets {
@@ -245,6 +273,8 @@ func (r *Runner) RunTask(ctx context.Context, sub repository.Subscription) (*age
 			pushErrs = append(pushErrs, fmt.Errorf("推送到 %q: %w", ref, err))
 			continue
 		}
+		r.log.Infow("push completed",
+			"subscription", sub.Name, "target", ref, "detail", res.Detail)
 		artifacts = append(artifacts, res.Artifacts...)
 	}
 

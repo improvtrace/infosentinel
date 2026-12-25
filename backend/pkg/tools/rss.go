@@ -12,22 +12,22 @@ import (
 	"github.com/cloudwego/eino/components/tool/utils"
 )
 
-// RSSItem 是返回给 LLM 的单条 RSS 内容。
+// RSSItem is a single piece of RSS content returned to the LLM.
 type RSSItem struct {
 	Feed      string `json:"feed"`
 	Title     string `json:"title"`
 	Link      string `json:"link"`
-	Published string `json:"published"` // RFC3339,可能为零值
+	Published string `json:"published"` // RFC3339, may be empty if the time is zero
 	Summary   string `json:"summary"`
 }
 
-// rssToolParams 是 fetch_rss 工具的参数。
+// rssToolParams holds the parameters of the fetch_rss tool.
 type rssToolParams struct {
-	// URL 是要拉取的 RSS/Atom 订阅源地址
+	// URL is the address of the RSS/Atom feed to fetch
 	URL string `json:"url" jsonschema_description:"full URL of the RSS/Atom feed to fetch"`
 }
 
-// rssTool 持有 fetch_rss 工具的依赖。
+// rssTool holds the dependencies of the fetch_rss tool.
 type rssTool struct {
 	client   *http.Client
 	window   time.Duration
@@ -36,13 +36,14 @@ type rssTool struct {
 	nowFn    func() time.Time
 }
 
-// NewRSSTool 创建 fetch_rss 工具:拉取指定 RSS/Atom 订阅源地址,
-// 按时间窗与去重状态过滤后返回条目列表;源地址由主题提示词描述、LLM 传入。
+// NewRSSTool creates the fetch_rss tool: it fetches the given RSS/Atom feed URL
+// and returns the item list filtered by time window and dedup state; the feed
+// URL is described in the topic prompt and passed in by the LLM.
 func NewRSSTool(store *SeenStore) (tool.InvokableTool, error) {
 	t := &rssTool{
 		client:   &http.Client{Timeout: HTTPTimeoutSec * time.Second},
 		window:   WindowHours * time.Hour,
-		maxItems: MaxItemsPerSource,
+		maxItems: MaxItemsPerCall,
 		store:    store,
 		nowFn:    time.Now,
 	}
@@ -55,14 +56,15 @@ func NewRSSTool(store *SeenStore) (tool.InvokableTool, error) {
 	)
 }
 
-// invoke 执行 RSS 拉取与过滤。
+// invoke performs the RSS fetch and filtering.
 func (t *rssTool) invoke(ctx context.Context, params *rssToolParams) (string, error) {
 	if params.URL == "" {
 		return friendlyResult(map[string]any{"error": "url must not be empty"}), nil
 	}
 	items, err := t.fetchOne(ctx, params.URL, t.nowFn())
 	if err != nil {
-		// 失败信息返回给 LLM,由其自行取舍而不是中断 agent 循环
+		// The failure is returned to the LLM, which decides how to deal with it,
+		// rather than interrupting the agent loop
 		return friendlyResult(map[string]any{
 			"error": fmt.Sprintf("fetch %s failed: %v", params.URL, err),
 		}), nil
@@ -73,17 +75,17 @@ func (t *rssTool) invoke(ctx context.Context, params *rssToolParams) (string, er
 	return friendlyResult(map[string]any{"items": items}), nil
 }
 
-// fetchOne 拉取单个订阅源并完成时间窗与去重过滤。
+// fetchOne fetches a single feed and applies the time window and dedup filters.
 func (t *rssTool) fetchOne(ctx context.Context, feedURL string, now time.Time) ([]RSSItem, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, feedURL, nil)
 	if err != nil {
-		return nil, fmt.Errorf("构造请求: %w", err)
+		return nil, fmt.Errorf("build request: %w", err)
 	}
 	req.Header.Set("User-Agent", "InfoSentinel/0.1 (+rss-collector)")
 
 	resp, err := t.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("请求失败: %w", err)
+		return nil, fmt.Errorf("request failed: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -93,9 +95,9 @@ func (t *rssTool) fetchOne(ctx context.Context, feedURL string, now time.Time) (
 	fp := gofeed.NewParser()
 	feed, err := fp.Parse(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("解析 feed: %w", err)
+		return nil, fmt.Errorf("parse feed: %w", err)
 	}
-	// 条目归属用源的自述标题,缺失时退回 URL
+	// Items are attributed to the feed's self-reported title, falling back to the URL when missing
 	feedName := feed.Title
 	if feedName == "" {
 		feedName = feedURL
@@ -109,11 +111,12 @@ func (t *rssTool) fetchOne(ctx context.Context, feedURL string, now time.Time) (
 		if link == "" && it.GUID != "" {
 			link = it.GUID
 		}
-		// 时间窗过滤:发布时间已知且早于窗口的跳过;未知时间的保留(交由 LLM 判断)
+		// Time window filter: skip items whose publish time is known and earlier
+		// than the window; keep items with an unknown time (leaving the judgement to the LLM)
 		if it.PublishedParsed != nil && !it.PublishedParsed.IsZero() && it.PublishedParsed.Before(cutoff) {
 			continue
 		}
-		// 去重:本轮已进入过报告的链接不再返回
+		// Dedup: links that have already made it into a report in this run are not returned again
 		if len(t.store.Filter([]string{link})) == 0 {
 			continue
 		}
@@ -133,7 +136,7 @@ func (t *rssTool) fetchOne(ctx context.Context, feedURL string, now time.Time) (
 	return out, nil
 }
 
-// formatTimePtr 把 gofeed 的时间指针格式化为 RFC3339,nil/零值返回空串。
+// formatTimePtr formats a gofeed time pointer as RFC3339; nil/zero values return an empty string.
 func formatTimePtr(ts *time.Time) string {
 	if ts == nil || ts.IsZero() {
 		return ""

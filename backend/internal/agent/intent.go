@@ -1,6 +1,7 @@
-// intent.go 实现订阅级意图分组:一轮执行前对订阅关联的全部主题做一次意图分析
-// (单次无工具的模型调用),按采集意图相近程度把主题划分为若干分组,每组作为
-// 一个子任务独立采集。单主题订阅直接成组,不调用模型。
+// intent.go implements subscription-level intent grouping: before a run, all topics linked to the
+// subscription go through one intent analysis (a single model call without tools), which splits the
+// topics into groups by how similar their collection intents are; each group is then collected
+// independently as a subtask. A single-topic subscription becomes a group directly, without calling the model.
 package agent
 
 import (
@@ -15,21 +16,22 @@ import (
 	"github.com/tomasgdl/infosentinel/backend/internal/repository"
 )
 
-// Group 是意图分组后的一个子任务:一组共同采集的主题。
-// 单主题组即原逐主题采集(Goal 为空);多主题组共享一次采集与去重状态,
-// 由 Goal 概括本组共同的采集意图。
+// Group is one subtask produced by intent grouping: a set of topics that are collected together.
+// A single-topic group is the original per-topic collection (Goal is empty); a multi-topic group shares
+// one collection and one dedup state, and Goal summarizes the shared collection intent of the group.
 type Group struct {
-	Name   string             // 组名(意图概括,用于日志与错误信息)
-	Goal   string             // 本组共同采集意图(单主题组为空)
-	Topics []repository.Topic // 组内主题(至少一个,采集须同时覆盖)
+	Name   string             // group name (a summary of the intent, used in logs and error messages)
+	Goal   string             // shared collection intent of the group (empty for single-topic groups)
+	Topics []repository.Topic // topics in the group (at least one; the collection must cover all of them)
 }
 
-// PlanGroups 对订阅关联的全部主题做意图分组。单主题直接成组;多主题时做一次
-// 无工具的模型调用,输出按采集意图相近程度划分的分组。解析失败会重试一次,
-// 仍失败返回错误,由调用方决定回退策略(一主题一组)。
+// PlanGroups performs intent grouping on all topics linked to a subscription. A single topic becomes
+// a group directly; with multiple topics it makes one model call without tools, whose output is the
+// grouping by similarity of collection intent. A parse failure is retried once; if it fails again,
+// an error is returned and the caller decides the fallback strategy (one topic per group).
 func PlanGroups(ctx context.Context, cfg *repository.Config, apiKey string, topics []repository.Topic) ([]Group, error) {
 	if len(topics) == 0 {
-		return nil, fmt.Errorf("没有可分组的主题")
+		return nil, fmt.Errorf("no topics to group")
 	}
 	if len(topics) == 1 {
 		return []Group{{Name: topics[0].Name, Topics: topics}}, nil
@@ -46,7 +48,7 @@ func PlanGroups(ctx context.Context, cfg *repository.Config, apiKey string, topi
 			{Role: schema.User, Content: renderIntentInput(topics)},
 		})
 		if err != nil {
-			return nil, fmt.Errorf("意图分析调用失败: %w", err)
+			return nil, fmt.Errorf("intent analysis call failed: %w", err)
 		}
 		groups, err := parseIntents(out.Content, topics)
 		if err == nil {
@@ -54,10 +56,10 @@ func PlanGroups(ctx context.Context, cfg *repository.Config, apiKey string, topi
 		}
 		lastErr = err
 	}
-	return nil, fmt.Errorf("意图分析结果不可用: %w", lastErr)
+	return nil, fmt.Errorf("intent analysis result is unusable: %w", lastErr)
 }
 
-// intentSystemPrompt 构建意图分析的系统提示词:按采集意图相近程度为主题分组。
+// intentSystemPrompt builds the system prompt for intent analysis: grouping topics by similarity of collection intent.
 func intentSystemPrompt(now time.Time) string {
 	return fmt.Sprintf(`你是一名情报采集编排专家。今天是 %s。
 给定一次订阅执行所关联的全部主题(每个主题是一段采集指令),请分析各主题的采集意图,
@@ -71,7 +73,7 @@ topics 只能使用输入给出的主题名,不得改写:
 		now.Format("2006-01-02"))
 }
 
-// renderIntentInput 把主题清单拼接为意图分析的输入材料。
+// renderIntentInput concatenates the topic list into the input material for intent analysis.
 func renderIntentInput(topics []repository.Topic) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "请对以下 %d 个主题做意图分组:\n\n", len(topics))
@@ -81,7 +83,7 @@ func renderIntentInput(topics []repository.Topic) string {
 	return b.String()
 }
 
-// intentPlan 是意图分析输出的 JSON 契约。
+// intentPlan is the JSON contract of the intent analysis output.
 type intentPlan struct {
 	Groups []struct {
 		Name   string   `json:"name"`
@@ -90,34 +92,35 @@ type intentPlan struct {
 	} `json:"groups"`
 }
 
-// parseIntents 解析并校验意图分析输出:组名非空唯一、组非空、
-// 每个主题恰好被分配一次(不得引用未知主题,也不得遗漏)。
+// parseIntents parses and validates the intent analysis output: group names are non-empty and unique,
+// groups are non-empty, and every topic is assigned exactly once (no unknown topic may be referenced,
+// and none may be left out).
 func parseIntents(content string, topics []repository.Topic) ([]Group, error) {
 	planJSON := stripJSONFence(content)
 	var plan intentPlan
 	if err := json.Unmarshal([]byte(planJSON), &plan); err != nil {
-		return nil, fmt.Errorf("解析意图分析 JSON: %w", err)
+		return nil, fmt.Errorf("parse intent analysis JSON: %w", err)
 	}
 	if len(plan.Groups) == 0 {
-		return nil, fmt.Errorf("意图分析未返回任何分组")
+		return nil, fmt.Errorf("intent analysis returned no groups")
 	}
 
 	byName := make(map[string]repository.Topic, len(topics))
 	for _, t := range topics {
 		byName[t.Name] = t
 	}
-	assigned := make(map[string]string, len(topics)) // 主题名 -> 所属组名
+	assigned := make(map[string]string, len(topics)) // topic name -> name of the group it belongs to
 	groups := make([]Group, 0, len(plan.Groups))
 	seenGroup := make(map[string]struct{}, len(plan.Groups))
 	for _, g := range plan.Groups {
 		switch {
 		case g.Name == "":
-			return nil, fmt.Errorf("存在组名为空的分组")
+			return nil, fmt.Errorf("a group has an empty name")
 		case len(g.Topics) == 0:
-			return nil, fmt.Errorf("分组 %q 没有任何主题", g.Name)
+			return nil, fmt.Errorf("group %q has no topics", g.Name)
 		}
 		if _, dup := seenGroup[g.Name]; dup {
-			return nil, fmt.Errorf("组名 %q 重复", g.Name)
+			return nil, fmt.Errorf("duplicate group name %q", g.Name)
 		}
 		seenGroup[g.Name] = struct{}{}
 
@@ -125,10 +128,10 @@ func parseIntents(content string, topics []repository.Topic) ([]Group, error) {
 		for _, name := range g.Topics {
 			t, ok := byName[name]
 			if !ok {
-				return nil, fmt.Errorf("分组 %q 引用了未知主题 %q", g.Name, name)
+				return nil, fmt.Errorf("group %q references unknown topic %q", g.Name, name)
 			}
 			if owner, dup := assigned[name]; dup {
-				return nil, fmt.Errorf("主题 %q 同时出现在分组 %q 与 %q", name, owner, g.Name)
+				return nil, fmt.Errorf("topic %q appears in both group %q and %q", name, owner, g.Name)
 			}
 			assigned[name] = g.Name
 			members = append(members, t)
@@ -142,13 +145,13 @@ func parseIntents(content string, topics []repository.Topic) ([]Group, error) {
 				missing = append(missing, t.Name)
 			}
 		}
-		return nil, fmt.Errorf("主题未被分配分组: %s", strings.Join(missing, ", "))
+		return nil, fmt.Errorf("topics not assigned to any group: %s", strings.Join(missing, ", "))
 	}
 	return groups, nil
 }
 
-// stripJSONFence 去掉模型输出可能包裹的代码围栏(意图分析要求纯 JSON,
-// 部分模型仍会带 ```json 围栏,这里兜底)。
+// stripJSONFence strips the code fence that the model output may be wrapped in (intent analysis asks
+// for pure JSON, but some models still add a ```json fence; this is the safety net).
 func stripJSONFence(content string) string {
 	s := strings.TrimSpace(content)
 	s = strings.TrimPrefix(s, "```json")

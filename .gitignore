@@ -1,11 +1,11 @@
-# 编译产物(bin、安装包;锚定仓库根,避免误杀 backend/cmd/infosentinel 源码包)
+# Build artifacts (binaries and packages; anchored to the repo root so the backend/cmd/infosentinel source package is not ignored by mistake)
 artifacts/
 /infosentinel
 
-# 运行时依赖与输出(数据库、日志、去重状态、dry-run 邮件、覆盖率)
+# Runtime dependencies and outputs (database, logs, dedup state, dry-run emails, coverage)
 .tests/
 
-# 本地配置(含个人信息,不入库)
+# Local config (contains personal information, never committed)
 config.yaml
 config.yaml.bak
 .env
@@ -19,3 +19,15 @@ frontend/node_modules/
 .zcode/
 .agents/
 skills-lock.json
+node_modules/
+.e2e/results/
+.e2e/cache/
+.e2e/sessions/
+.e2e/report.json
+.e2e/ai-trace.json
+.e2e/timings.json
+.e2e/junit.xml
+.e2e/summary.md
+.e2e/ctrf.json
+.e2e/logs/
+.e2e/videos/

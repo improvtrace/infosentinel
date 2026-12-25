@@ -1,12 +1,13 @@
-# InfoSentinel Makefile — 构建入口(实际逻辑在 hack/ 脚本)
+# InfoSentinel Makefile - build entry point (the real logic lives in the hack/ scripts)
 #
-# 产物位置约定:
-#   artifacts/           编译产物(artifacts/bin/infosentinel、artifacts/dist/*.tar.gz)
-#   frontend/dist/       前端构建产物(go:embed 输入,随仓库提交)
-#   .tests/              运行时依赖与输出(数据库、日志、去重状态、产物空间、覆盖率);make clean 不清理它
+# Artifact locations:
+#   artifacts/           Build artifacts (artifacts/bin/infosentinel, artifacts/dist/*.tar.gz)
+#   frontend/dist/       Frontend build artifacts (input for go:embed, committed with the repo)
+#   .tests/              Runtime dependencies and outputs (database, logs, dedup state, artifact space, coverage);
+#                        make clean does not remove it
 #
-# 部署:路径由 config.yaml 决定(见 hack/deploy/install.sh);
-# systemd 部署默认位于 $PREFIX/{bin,config,.tests},详见 hack/deploy/
+# Deployment: paths are decided by config.yaml (see hack/deploy/install.sh);
+# a systemd deployment defaults to $PREFIX/{bin,config,.tests}, see hack/deploy/
 
 BINARY   := infosentinel
 BIN_DIR  := artifacts/bin
@@ -19,10 +20,10 @@ export VERSION
 .DEFAULT_GOAL := help
 .PHONY: frontend wire build run serve migrate migrate-diff test cover check vet fmt tidy gen package clean help
 
-frontend: ## 构建前端 SPA(npm ci + vite build → frontend/dist)
+frontend: ## Build the frontend SPA (npm ci + vite build → frontend/dist)
 	@cd frontend && npm ci --no-audit --no-fund && npm run build
 
-wire: ## 生成 wire 依赖注入代码(wire.go → wire_gen.go;依赖变更后执行)
+wire: ## Generate the wire dependency-injection code (wire.go → wire_gen.go; run after changing dependencies)
 	@bash hack/wire.sh
 
 gen: ## 生成 ent ORM 代码(hack/gen.sh;含 sql/versioned-migration 特性)

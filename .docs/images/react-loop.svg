@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="880" height="580" viewBox="0 0 880 580" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="react-loop-title react-loop-desc" id="react-loop-root">
+  <title id="react-loop-title">Agent 的 ReAct 循环</title>
+  <desc id="react-loop-desc">五个环节沿圆环顺时针循环:模型决策、发起工具调用、执行采集、回填结果、步数控制;工具调用与结果写回中间的对话上下文。</desc>
+  <defs>
+      <style>#react-loop-root { --color-paper:   #f4f6fa;
+      --color-ink:     #17202f;
+      --color-muted:   #55617a;
+      --color-accent:  #2456d6;
+      --font-sans:     'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-mono:     'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; }
+      #react-loop-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #react-loop-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#react-loop-root .diagram-container { overflow-x: visible; }
+}</style>
+    <marker id="react-loop-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#55617a"/></marker>
+    <marker id="react-loop-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2456d6"/></marker>
+    <marker id="react-loop-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1f4ec5"/></marker>
+    <marker id="react-loop-arrow-soft" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#646e80"/></marker>
+  </defs>
+  <rect width="100%" height="100%" rx="8" fill="#f4f6fa"/>
+
+<path d="M 360.000 85.726 A 240 240 0 0 1 653.784 202.930" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#react-loop-arrow)"/>
+<path d="M 654.327 204.000 A 240 240 0 0 1 616.043 475.122" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#react-loop-arrow)"/>
+<path d="M 615.226 476.000 A 240 240 0 0 1 366.201 540.372" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#react-loop-arrow)"/>
+<path d="M 365.060 540.000 A 240 240 0 0 1 203.851 269.180" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#react-loop-arrow)"/>
+<path d="M 204.068 268.000 A 240 240 0 0 1 358.870 86.129" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#react-loop-arrow)"/>
+<path d="M 588 262.667 L 545.692 276.769" fill="none" stroke="#646e80" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#react-loop-arrow-soft)" class="spoke"/>
+<path d="M 322.857 476 L 399.37 368.882" fill="none" stroke="#646e80" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#react-loop-arrow-soft)" class="spoke"/>
+<line x1="40" y1="48" x2="64" y2="48" stroke="#55617a" stroke-width="1.2"/>
+<text x="40" y="60" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">模型直接给出最终报告,循环结束</text>
+<text x="40" y="78" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">步数超过 llm.max_step(默认 25)</text>
+<text x="40" y="96" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">则运行报错,该组采集失败</text>
+<line x1="840" y1="48" x2="816" y2="48" stroke="#55617a" stroke-width="1.2"/>
+<text x="840" y="60" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="end">虚线 = 写回:工具调用与结果</text>
+<text x="840" y="78" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="end">都追加进中间的对话上下文</text>
+<rect x="360" y="40" width="160" height="64" rx="6" fill="#f4f6fa"/>
+<rect x="360" y="40" width="160" height="64" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="440" y="70" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">模型决策</text>
+<text x="440" y="87" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">llm · generate</text>
+<rect x="588" y="204" width="160" height="64" rx="6" fill="#f4f6fa"/>
+<rect x="588" y="204" width="160" height="64" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="668" y="234" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">发起工具调用</text>
+<text x="668" y="251" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">tool calls</text>
+<rect x="500" y="476" width="160" height="64" rx="6" fill="#f4f6fa"/>
+<rect x="500" y="476" width="160" height="64" rx="6" fill="#2456d6" stroke="#2456d6" stroke-width="1" fill-opacity="0.08"/>
+<text x="580" y="506" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">执行采集</text>
+<text x="580" y="523" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">tools + SeenStore</text>
+<rect x="220" y="476" width="160" height="64" rx="6" fill="#f4f6fa"/>
+<rect x="220" y="476" width="160" height="64" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="300" y="506" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">回填结果</text>
+<text x="300" y="523" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">tool messages</text>
+<rect x="132" y="204" width="160" height="64" rx="6" fill="#f4f6fa"/>
+<rect x="132" y="204" width="160" height="64" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="212" y="234" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">步数控制</text>
+<text x="212" y="251" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">max_step</text>
+<rect x="340" y="260" width="200" height="104" rx="6" fill="#17202f" stroke="#17202f" stroke-width="1"/>
+<text x="440" y="310" fill="#ffffff" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">对话上下文</text>
+<text x="440" y="330" fill="#f4f6fa" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" fill-opacity="0.72">messages</text>
+</svg>

@@ -1,29 +1,29 @@
 #!/usr/bin/env bash
-# InfoSentinel 一键安装
+# InfoSentinel one-step install
 #
-# 用法:
-#   sudo ./install.sh                     安装到 /usr/local/infosentinel(默认)
-#   sudo PREFIX=/opt/infosentinel ./install.sh   自定义安装目录
-#   sudo ./install.sh --no-systemd        不注册 systemd 服务
+# Usage:
+#   sudo ./install.sh                     install to /usr/local/infosentinel (default)
+#   sudo PREFIX=/opt/infosentinel ./install.sh   custom install directory
+#   sudo ./install.sh --no-systemd        do not register a systemd service
 #
-# 统一目录布局:
-#   $PREFIX/bin/infosentinel          二进制
-#   $PREFIX/config/config.yaml        引导配置(database/log/storage/state_dir;业务配置在 Web 界面管理)
-#   $PREFIX/.tests/                   运行时依赖与输出(数据库、日志、产物空间、去重状态)
+# Unified directory layout:
+#   $PREFIX/bin/infosentinel          the binary
+#   $PREFIX/config/config.yaml        bootstrap config (database/log/storage/state_dir; business config is managed in the web console)
+#   $PREFIX/.tests/                   runtime dependencies and outputs (database, logs, artifact space, dedup state)
 #
-# 运行时路径由 config.yaml 决定(默认 .tests/...,相对工作目录;
-# systemd 以 $PREFIX 为工作目录,如需自定义请安装后编辑 config/config.yaml)。
+# Runtime paths are decided by config.yaml (defaults to .tests/..., relative to the working directory;
+# systemd uses $PREFIX as the working directory, so to customize them edit config/config.yaml after installing).
 set -euo pipefail
 
 PREFIX="${PREFIX:-/usr/local/infosentinel}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# 安装包布局:<root>/{bin,config,scripts};脚本位于 scripts/,包根在上一级
+# Package layout: <root>/{bin,config,scripts}; this script lives in scripts/, and the package root is one level up
 PKG_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 NO_SYSTEMD=0
 [ "${1:-}" = "--no-systemd" ] && NO_SYSTEMD=1
 
 if [ "$(id -u)" -ne 0 ]; then
-  echo "错误:请使用 root/sudo 运行安装脚本" >&2
+  echo "Error: run the install script as root or with sudo" >&2
   exit 1
 fi
 

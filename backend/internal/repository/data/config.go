@@ -13,6 +13,8 @@ const (
 	settingMailer  = "mailer"
 	settingServer  = "server"
 	settingStorage = "storage"
+	settingSearch  = "search"
+	settingRuntime = "runtime"
 )
 
 // LoadConfig 实现 repository.ConfigRepository:从各表组装完整配置并校验。
@@ -25,6 +27,8 @@ func (d *Data) LoadConfig(ctx context.Context) (*repository.Config, error) {
 		settingMailer:  &cfg.Mailer,
 		settingServer:  &cfg.Server,
 		settingStorage: &cfg.Storage,
+		settingSearch:  &cfg.Search,
+		settingRuntime: &cfg.Runtime,
 	} {
 		err := d.GetSetting(ctx, key, dst)
 		if err != nil && err != repository.ErrNotFound {

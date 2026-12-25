@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// rssFixture 返回一份含新/旧两条目与 HTML 描述的 RSS。
+// rssFixture returns an RSS feed with one fresh item, one stale item and an HTML description.
 func rssFixture(now time.Time) string {
 	fresh := now.Add(-2 * time.Hour).Format(time.RFC1123Z)
 	stale := now.Add(-72 * time.Hour).Format(time.RFC1123Z)
@@ -41,7 +41,7 @@ func newRSSToolForTest(t *testing.T) *rssTool {
 	return &rssTool{
 		client:   &http.Client{Timeout: 5 * time.Second},
 		window:   WindowHours * time.Hour,
-		maxItems: MaxItemsPerSource,
+		maxItems: MaxItemsPerCall,
 		store:    store,
 		nowFn:    time.Now,
 	}

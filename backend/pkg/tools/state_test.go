@@ -17,47 +17,47 @@ func TestSeenStoreFilterMarkSave(t *testing.T) {
 	}
 	fresh := s1.Filter([]string{"a", "b", "c"})
 	if len(fresh) != 3 {
-		t.Fatalf("初始应全部未见,得到 %v", fresh)
+		t.Fatalf("initially nothing should have been seen, got %v", fresh)
 	}
 	s1.Mark([]string{"a", "b"}, now)
 	if got := s1.Filter([]string{"a", "b", "c"}); len(got) != 1 || got[0] != "c" {
-		t.Fatalf("Mark 后应只剩 c,得到 %v", got)
+		t.Fatalf("after Mark only c should remain, got %v", got)
 	}
 	if err := s1.Save(now); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 
-	// 重新加载应保留状态
+	// Reloading should preserve the state
 	s2, err := NewSeenStore(path, 7)
 	if err != nil {
-		t.Fatalf("重新加载: %v", err)
+		t.Fatalf("reload: %v", err)
 	}
 	if got := s2.Filter([]string{"a", "b", "c"}); len(got) != 1 || got[0] != "c" {
-		t.Fatalf("持久化后应只剩 c,得到 %v", got)
+		t.Fatalf("after persisting only c should remain, got %v", got)
 	}
 
-	// 过期清理:8 天前的记录应被清掉
+	// Expired entries are cleaned up: a record from 8 days ago should be removed
 	s2.Mark([]string{"old"}, now.AddDate(0, 0, -8))
 	if err := s2.Save(now); err != nil {
-		t.Fatalf("Save 清理: %v", err)
+		t.Fatalf("Save (cleanup): %v", err)
 	}
 	s3, err := NewSeenStore(path, 7)
 	if err != nil {
-		t.Fatalf("第三次加载: %v", err)
+		t.Fatalf("third load: %v", err)
 	}
 	if got := s3.Filter([]string{"old"}); len(got) != 1 {
-		t.Fatalf("超过保留天数的记录应被清理,得到 %v", got)
+		t.Fatalf("records older than the retention period should have been removed, got %v", got)
 	}
 }
 
 func TestSeenStoreMemoryMode(t *testing.T) {
-	s, err := NewSeenStore("", 7) // path 为空 → 纯内存
+	s, err := NewSeenStore("", 7) // empty path → in-memory only
 	if err != nil {
-		t.Fatalf("NewSeenStore(内存模式): %v", err)
+		t.Fatalf("NewSeenStore (memory mode): %v", err)
 	}
 	s.Mark([]string{"x"}, time.Now())
 	if err := s.Save(time.Now()); err != nil {
-		t.Fatalf("内存模式 Save 应为空操作: %v", err)
+		t.Fatalf("Save in memory mode should be a no-op: %v", err)
 	}
 }
 
@@ -67,7 +67,8 @@ func TestSeenStoreMultiMergeAndSave(t *testing.T) {
 	pathB := filepath.Join(dir, "b.json")
 	now := time.Now()
 
-	// 两个主题各自已有的状态:shared 两边都有(b 更早),另各有独占条目
+	// The state each of the two topics already has: shared is on both sides
+	// (earlier in b), and each side has its own exclusive entry
 	sa, err := NewSeenStore(pathA, 7)
 	if err != nil {
 		t.Fatalf("NewSeenStore(a): %v", err)
@@ -85,38 +86,39 @@ func TestSeenStoreMultiMergeAndSave(t *testing.T) {
 		t.Fatalf("Save(b): %v", err)
 	}
 
-	// 合并加载:任一文件见过的条目都视为已见
+	// Merged load: an entry seen in either file counts as seen
 	merged, err := NewSeenStoreMulti([]string{pathA, pathB}, 7)
 	if err != nil {
 		t.Fatalf("NewSeenStoreMulti: %v", err)
 	}
 	if got := merged.Filter([]string{"shared", "only-a", "only-b", "new"}); len(got) != 1 || got[0] != "new" {
-		t.Fatalf("合并后应只剩 new 未见,得到 %v", got)
+		t.Fatalf("after merging only new should remain unseen, got %v", got)
 	}
 	merged.Mark([]string{"new"}, now)
 	if err := merged.Save(now); err != nil {
-		t.Fatalf("合并状态 Save: %v", err)
+		t.Fatalf("Save of the merged state: %v", err)
 	}
 
-	// 保存应写回全部文件:任一文件单独加载都持有完整合并状态
+	// Saving should write back to every file: loading any single file yields the
+	// complete merged state
 	for _, p := range []string{pathA, pathB} {
 		s, err := NewSeenStore(p, 7)
 		if err != nil {
-			t.Fatalf("重新加载 %s: %v", p, err)
+			t.Fatalf("reload %s: %v", p, err)
 		}
 		if got := s.Filter([]string{"shared", "only-a", "only-b", "new"}); len(got) != 0 {
-			t.Errorf("%s 的合并状态未写回,未见: %v", p, got)
+			t.Errorf("merged state was not written back to %s, still unseen: %v", p, got)
 		}
 	}
 
-	// 含空路径 → 纯内存模式,Save 为空操作
+	// Contains an empty path → in-memory mode, Save is a no-op
 	mm, err := NewSeenStoreMulti([]string{""}, 7)
 	if err != nil {
-		t.Fatalf("NewSeenStoreMulti(内存模式): %v", err)
+		t.Fatalf("NewSeenStoreMulti (memory mode): %v", err)
 	}
 	mm.Mark([]string{"x"}, now)
 	if err := mm.Save(now); err != nil {
-		t.Fatalf("内存模式 Save 应为空操作: %v", err)
+		t.Fatalf("Save in memory mode should be a no-op: %v", err)
 	}
 }
 
@@ -129,11 +131,11 @@ func TestTruncateAndStripHTML(t *testing.T) {
 		long[i] = '字'
 	}
 	got := truncate(string(long), 10)
-	if len([]rune(got)) != 11 { // 10 字 + 省略号
-		t.Errorf("truncate 长度 = %d", len([]rune(got)))
+	if len([]rune(got)) != 11 { // 10 characters + the ellipsis
+		t.Errorf("truncate length = %d", len([]rune(got)))
 	}
 	if got := truncate("short", 10); got != "short" {
-		t.Errorf("短文本不应截断: %q", got)
+		t.Errorf("short text should not be truncated: %q", got)
 	}
 }
 

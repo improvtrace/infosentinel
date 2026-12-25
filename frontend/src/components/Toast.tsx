@@ -1,4 +1,4 @@
-// Toast 通知:轻量全局提示(成功 / 错误),3.5 秒自动消失。
+// Toast notifications: lightweight global messages (success / error) that auto-dismiss after 3.5 seconds.
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import { IconAlert, IconCheck } from './icons'
 

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="880" height="332" viewBox="0 0 880 332" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="overview-title overview-desc" id="overview-root">
+  <title id="overview-title">InfoSentinel 工作原理</title>
+  <desc id="overview-desc">五个阶段:定义订阅、定时触发、采集与筛选、合成报告、推送与归档;采集与筛选是核心阶段。</desc>
+  <defs>
+      <style>#overview-root { --color-paper:   #f4f6fa;
+      --color-ink:     #17202f;
+      --color-muted:   #55617a;
+      --color-accent:  #2456d6;
+      --font-sans:     'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-mono:     'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; }
+      #overview-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #overview-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#overview-root .diagram-container { overflow-x: visible; }
+}</style>
+    <marker id="overview-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#55617a"/></marker>
+    <marker id="overview-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2456d6"/></marker>
+    <marker id="overview-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1f4ec5"/></marker>
+    <marker id="overview-arrow-soft" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#646e80"/></marker>
+  </defs>
+  <rect width="100%" height="100%" rx="8" fill="#f4f6fa"/>
+<rect x="40" y="124" width="160" height="48" rx="4" fill="#17202f" fill-opacity="0.05"/>
+<line x1="120" y1="68" x2="120" y2="104" stroke="#17202f" stroke-width="1" stroke-opacity="0.18"/>
+<rect x="200" y="124" width="160" height="48" rx="0" fill="#17202f" fill-opacity="0.09"/>
+<line x1="280" y1="68" x2="280" y2="104" stroke="#17202f" stroke-width="1" stroke-opacity="0.18"/>
+<rect x="360" y="124" width="160" height="48" rx="0" fill="#2456d6" fill-opacity="0.08"/>
+<line x1="360" y1="124" x2="520" y2="124" stroke="#2456d6" stroke-width="1"/>
+<line x1="360" y1="172" x2="520" y2="172" stroke="#2456d6" stroke-width="1"/>
+<line x1="440" y1="68" x2="440" y2="104" stroke="#2456d6" stroke-width="1"/>
+<rect x="520" y="124" width="160" height="48" rx="0" fill="#17202f" fill-opacity="0.09"/>
+<line x1="600" y1="68" x2="600" y2="104" stroke="#17202f" stroke-width="1" stroke-opacity="0.18"/>
+<rect x="680" y="124" width="160" height="48" rx="4" fill="#17202f" fill-opacity="0.05"/>
+<line x1="760" y1="68" x2="760" y2="104" stroke="#17202f" stroke-width="1" stroke-opacity="0.18"/>
+
+<text x="120" y="48" fill="#55617a" font-size="8" font-weight="600" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="1.12">01</text>
+<text x="280" y="48" fill="#55617a" font-size="8" font-weight="600" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="1.12">02</text>
+<text x="440" y="48" fill="#2456d6" font-size="8" font-weight="600" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="1.12">03</text>
+<text x="600" y="48" fill="#55617a" font-size="8" font-weight="600" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="1.12">04</text>
+<text x="760" y="48" fill="#55617a" font-size="8" font-weight="600" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="1.12">05</text>
+<circle cx="120" cy="148" r="36" fill="#f4f6fa"/>
+<circle cx="120" cy="148" r="36" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<svg aria-hidden="true" x="108" y="136" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#17202f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" color="#17202f"><path d="M4 6a8 3 0 1 0 16 0a8 3 0 1 0 -16 0" /> <path d="M4 6v6a8 3 0 0 0 16 0v-6" /> <path d="M4 12v6a8 3 0 0 0 16 0v-6" /></svg>
+<text x="120" y="244" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">定义订阅</text>
+<text x="120" y="272" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">主题、cron、推送目标</text>
+<text x="120" y="292" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">与产物空间</text>
+<circle cx="280" cy="148" r="36" fill="#f4f6fa"/>
+<circle cx="280" cy="148" r="36" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<svg aria-hidden="true" x="268" y="136" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#17202f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" color="#17202f"><path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4" /> <path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4" /></svg>
+<text x="280" y="244" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">定时触发</text>
+<text x="280" y="272" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">cron 到点或手动触发</text>
+<text x="280" y="292" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">逐个订阅执行</text>
+<circle cx="440" cy="148" r="36" fill="#f4f6fa"/>
+<circle cx="440" cy="148" r="36" fill="#2456d6" stroke="#2456d6" stroke-width="1" fill-opacity="0.08"/>
+<svg aria-hidden="true" x="428" y="136" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2456d6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" color="#2456d6"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" /> <path d="M21 21l-6 -6" /></svg>
+<text x="440" y="244" fill="#2456d6" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">采集与筛选</text>
+<text x="440" y="272" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">先按意图分组主题</text>
+<text x="440" y="292" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">Agent 调用工具采集</text>
+<circle cx="600" cy="148" r="36" fill="#f4f6fa"/>
+<circle cx="600" cy="148" r="36" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<svg aria-hidden="true" x="588" y="136" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#17202f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" color="#17202f"><path d="M14 3v4a1 1 0 0 0 1 1h4" /> <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" /></svg>
+<text x="600" y="244" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">合成报告</text>
+<text x="600" y="272" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">各组报告按合成提示词</text>
+<text x="600" y="292" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">合并为一份</text>
+<circle cx="760" cy="148" r="36" fill="#f4f6fa"/>
+<circle cx="760" cy="148" r="36" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<svg aria-hidden="true" x="748" y="136" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#17202f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" color="#17202f"><path d="M4 7a8 4 0 1 0 16 0a8 4 0 1 0 -16 0" /> <path d="M4 7c0 .664 .088 1.324 .263 1.965l2.737 10.035c.5 1.5 2.239 2 5 2s4.5 -.5 5 -2c.333 -1 1.246 -4.345 2.737 -10.035a7.45 7.45 0 0 0 .263 -1.965" /></svg>
+<text x="760" y="244" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">推送与归档</text>
+<text x="760" y="272" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">站内信或 SMTP 邮件</text>
+<text x="760" y="292" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">产物可随时回看</text>
+</svg>

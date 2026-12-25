@@ -1,5 +1,6 @@
-// synthesize.go 实现多主题报告合成:把一轮订阅执行中各主题分别产出的报告,
-// 按订阅的合成提示词(synthesis)合并为一份最终报告(单次无工具的模型调用)。
+// synthesize.go implements multi-topic report synthesis: within one subscription run, the reports
+// produced separately by each topic are merged into one final report according to the subscription's
+// synthesis prompt (Synthesis), through a single model call without tools.
 package agent
 
 import (
@@ -13,11 +14,12 @@ import (
 	"github.com/tomasgdl/infosentinel/backend/internal/repository"
 )
 
-// Synthesize 按合成提示词把多份主题报告合并为一份最终报告。
-// parts 不足两份时无需合并,直接返回首份(合成是为一对多主题设计的)。
+// Synthesize merges several topic reports into one final report according to the synthesis prompt.
+// With fewer than two parts there is nothing to merge, so the first one is returned as is
+// (synthesis is designed for the one-to-many topic case).
 func Synthesize(ctx context.Context, cfg *repository.Config, apiKey, prompt string, parts []*Digest) (*Digest, error) {
 	if len(parts) == 0 {
-		return nil, fmt.Errorf("没有可合成的主题报告")
+		return nil, fmt.Errorf("no topic reports to synthesize")
 	}
 	if len(parts) == 1 {
 		return parts[0], nil
@@ -32,15 +34,17 @@ func Synthesize(ctx context.Context, cfg *repository.Config, apiKey, prompt stri
 		{Role: schema.User, Content: renderParts(parts)},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("合成报告失败: %w", err)
+		return nil, fmt.Errorf("synthesize report failed: %w", err)
 	}
 	subject, body := splitSubjectBody(out.Content)
 	return &Digest{Subject: subject, Body: body}, nil
 }
 
-// synthesisSystemPrompt 构建合成的系统提示词:角色 + 订阅的合成指令 + 输出格式。
-// 正文格式以合成指令为准(Markdown 或 HTML 片段);要求 HTML 时给出片段契约:
-// 只用内容级标签,禁止文档级标签与 style/script(外层文档结构与样式由 render 包统一负责)。
+// synthesisSystemPrompt builds the system prompt for synthesis: role + the subscription's synthesis
+// instructions + output format. The body format follows the synthesis instructions (Markdown or an HTML
+// fragment); when HTML is required it states the fragment contract: only content-level tags, no
+// document-level tags and no style/script (the outer document structure and styles are the responsibility
+// of the render package).
 func synthesisSystemPrompt(prompt string, now time.Time) string {
 	return fmt.Sprintf(`你是一名资讯编辑。今天是 %s。
 
@@ -59,7 +63,7 @@ func synthesisSystemPrompt(prompt string, now time.Time) string {
 没有合适内容时如实说明,不要硬凑。`, now.Format("2006-01-02 (MST)"), prompt)
 }
 
-// renderParts 把各主题报告拼接为合成的输入材料。
+// renderParts concatenates the topic reports into the input material for synthesis.
 func renderParts(parts []*Digest) string {
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("以下是 %d 份主题报告,请按合成指令合并为一份最终报告:\n\n", len(parts)))

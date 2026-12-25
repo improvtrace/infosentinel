@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// 开发模式:模板资产由 Vite 提供,/api 代理到本地 Go 服务
+// Development mode: template assets are served by Vite, and /api is proxied to the local Go service
 export default defineConfig({
   plugins: [react()],
   server: {

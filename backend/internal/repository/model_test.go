@@ -80,6 +80,16 @@ func TestValidateErrors(t *testing.T) {
 		{"llm 缺 model", func(c *Config) { c.LLM.Model = "" }, "llm.model"},
 		{"llm 超时非正数", func(c *Config) { c.LLM.TimeoutSec = 0 }, "timeout_sec"},
 		{"llm 步数非正数", func(c *Config) { c.LLM.MaxStep = 0 }, "max_step"},
+		{"llm 非法思考模式", func(c *Config) { c.LLM.Thinking = "maybe" }, "llm.thinking"},
+		{"llm 非法 effort", func(c *Config) { c.LLM.Thinking = ThinkingEnabled; c.LLM.ReasoningEffort = "ultra" }, "reasoning_effort"},
+		{"effort 未开启思考", func(c *Config) { c.LLM.ReasoningEffort = "low" }, "thinking 为"},
+		{"搜索提供方类型非法", func(c *Config) {
+			c.Search.Providers = []SearchProviderConfig{{Type: "bingo", BaseURL: "https://search.example.com"}}
+		}, "仅支持 deepseek"},
+		{"搜索提供方缺协议", func(c *Config) {
+			c.Search.Providers = []SearchProviderConfig{{Type: SearchProviderDeepSeek, BaseURL: "api.example.com"}}
+		}, "base_url"},
+		{"时区非法", func(c *Config) { c.Runtime.Timezone = "Mars/Olympus" }, "runtime.timezone"},
 		{"空间重名", func(c *Config) {
 			c.Storage.Spaces = []StorageSpace{
 				{Name: "sp", Type: StorageTypeLocal},
@@ -179,6 +189,42 @@ func TestFinalizeWrapsLegacyFlatStorage(t *testing.T) {
 	// 兼容扁平字段应被清空,持久化时只保留 Spaces
 	if cfg.Storage.Type != "" || cfg.Storage.Path != "" {
 		t.Errorf("扁平字段应清空,得到 %+v", cfg.Storage)
+	}
+}
+
+func TestFinalizeBackfillsDefaultSearch(t *testing.T) {
+	cfg := validConfig()
+	cfg.Search = SearchConfig{} // 旧库没有 search 设置段
+	if err := cfg.Finalize(); err != nil {
+		t.Fatalf("空搜索配置不应报错: %v", err)
+	}
+	if len(cfg.Search.Providers) != 1 {
+		t.Fatalf("应回填一个默认搜索提供方,得到 %+v", cfg.Search.Providers)
+	}
+	p := cfg.Search.Providers[0]
+	if p.Type != SearchProviderDeepSeek || p.BaseURL != DefaultSearchBaseURL {
+		t.Errorf("默认提供方不符: %+v", p)
+	}
+}
+
+func TestValidateThinking(t *testing.T) {
+	cases := []struct {
+		name     string
+		thinking string
+		effort   string
+	}{
+		{"未配置", "", ""},
+		{"显式关闭", ThinkingDisabled, ""},
+		{"开启并指定投入", ThinkingEnabled, "high"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			llm := validConfig().LLM
+			llm.Thinking, llm.ReasoningEffort = tc.thinking, tc.effort
+			if err := llm.ValidateThinking(); err != nil {
+				t.Errorf("应通过校验,得到 %v", err)
+			}
+		})
 	}
 }
 

@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# 一键打包:构建前端 + 后端 → 组装安装包(artifacts/dist/infosentinel-<version>-<os>-<arch>.tar.gz)
+# One-step packaging: build the frontend + backend → assemble the package (artifacts/dist/infosentinel-<version>-<os>-<arch>.tar.gz)
 #
-# 安装包内容:
-#   bin/infosentinel            二进制
-#   config/config.example.yaml  配置模板(引导段;运行时路径由 config.yaml 决定)
-#   scripts/install.sh          一键安装(默认 /usr/local/infosentinel,可用 PREFIX 覆盖)
-#   scripts/uninstall.sh        一键卸载
-#   scripts/infosentinel.service systemd 单元模板
+# Package contents:
+#   bin/infosentinel            the binary
+#   config/config.example.yaml  config template (bootstrap section; runtime paths are decided by config.yaml)
+#   scripts/install.sh          one-step install (defaults to /usr/local/infosentinel, override with PREFIX)
+#   scripts/uninstall.sh        one-step uninstall
+#   scripts/infosentinel.service systemd unit template
 #   README.md
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-echo "==> 前端构建"
+echo "==> Frontend build"
 ( cd frontend && npm ci --no-audit --no-fund && npm run build )
 
-echo "==> 后端构建"
+echo "==> Backend build"
 VERSION=${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')
 ARCH=$(uname -m | sed 's/aarch64/arm64/; s/x86_64/amd64/')

@@ -2,13 +2,18 @@ import { useEffect, useState } from 'react'
 import { NavLink, Link, Outlet, useLocation } from 'react-router-dom'
 import { get } from '../api'
 import { uptime } from '../fmt'
-import { IconArchive, IconConfig, IconDashboard, IconRuns, IconSubs } from './icons'
+import { IconAlert, IconArchive, IconConfig, IconDashboard, IconRuns, IconSubs } from './icons'
+import type { PreflightReport } from '../types'
 
 interface Health {
   version: string
   uptime_sec?: number
   uptime?: string
+  preflight?: PreflightReport | null // Report from the latest preflight run; null until it has completed
 }
+
+/** preflightProblems returns the preflight checks that did not pass (those skipped for lack of configuration do not count). */
+const preflightProblems = (h: Health | null) => h?.preflight?.checks.filter((c) => !c.ok && !c.skipped) ?? []
 
 const NAV_GROUPS = [
   {
@@ -51,6 +56,8 @@ function BrandMark() {
 export default function Layout() {
   const [info, setInfo] = useState<Health | null>(null)
   const [down, setDown] = useState(false)
+  // 已关闭的预检提示按报告开始时间记录:配置修改后预检重新执行,有新问题时重新提示
+  const [dismissed, setDismissed] = useState('')
   const loc = useLocation()
 
   useEffect(() => {
@@ -65,6 +72,10 @@ export default function Layout() {
     const t = setInterval(load, 30000)
     return () => clearInterval(t)
   }, [])
+
+  const problems = preflightProblems(info)
+  const reportAt = info?.preflight?.at ?? ''
+  const showAlert = problems.length > 0 && dismissed !== reportAt
 
   return (
     <div className="min-h-screen">
@@ -151,6 +162,21 @@ export default function Layout() {
         </nav>
 
         <main className="content" key={loc.pathname}>
+          {showAlert && (
+            <div className="callout callout-error mb-4">
+              <IconAlert className="mt-0.5 shrink-0" />
+              <span>
+                预检未通过:{problems.map((c) => `${c.name} — ${c.message}`).join(';')}。
+                <Link to="/config/settings" className="underline">前往设置</Link>
+              </span>
+              <button
+                className="ml-auto shrink-0 self-center text-[12px] text-current underline opacity-70 hover:opacity-100"
+                onClick={() => setDismissed(reportAt)}
+              >
+                关闭
+              </button>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

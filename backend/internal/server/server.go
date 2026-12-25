@@ -1,9 +1,10 @@
-// Package server 是管理界面的 HTTP 传输层,基于 kratos transport/http:
-//   - 路由使用 kratos Route DSL(分组 /api + 访问日志 Filter 埋点)
-//   - 业务处理委托给 service 与 repository 接口,不含存储细节
-//   - 静态资源(前端 SPA 构建产物)由 frontend.DistFS 托管,未命中路径回退 index.html
+// Package server is the HTTP transport layer of the web console, built on kratos transport/http:
+//   - routes use the kratos Route DSL (the /api group plus an access-log Filter for instrumentation)
+//   - business handling is delegated to the service and repository interfaces, with no storage details
+//   - static assets (the frontend SPA build output) are served from frontend.DistFS, and paths that
+//     match nothing fall back to index.html
 //
-// REST 端点与语义见 .docs/development.md。
+// See .docs/development.md for the REST endpoints and their semantics.
 package server
 
 import (
@@ -25,40 +26,52 @@ import (
 	"github.com/tomasgdl/infosentinel/backend/internal/artifact"
 	"github.com/tomasgdl/infosentinel/backend/internal/config"
 	"github.com/tomasgdl/infosentinel/backend/internal/repository"
+	"github.com/tomasgdl/infosentinel/backend/internal/runner"
 	"github.com/tomasgdl/infosentinel/backend/internal/scheduler"
 	"github.com/tomasgdl/infosentinel/backend/pkg/logger"
 	"github.com/tomasgdl/infosentinel/backend/pkg/storage"
 	"github.com/tomasgdl/infosentinel/frontend"
 )
 
-// Deps 是界面后端依赖(全部以函数/接口注入,配置热重载后自动读取最新状态)。
+// Deps holds the dependencies of the web console backend (all injected as functions or
+// interfaces, so the latest state is read automatically after a config hot reload).
 type Deps struct {
 	Version   string
 	StartedAt time.Time
-	Config    func() *repository.Config  // 当前生效配置
-	NextRuns  func() []scheduler.NextRun // 各订阅的下次触发
-	Artifacts func() *artifact.Spaces    // 产物空间集合(随配置热重载)
-	IsRunning func(name string) bool     // 订阅是否在执行中
-	Trigger   func(name string) error    // 手动触发订阅(后台执行)
-	// TestTarget 向推送目标发送测试邮件。
+	Config    func() *repository.Config  // the config currently in effect
+	NextRuns  func() []scheduler.NextRun // next trigger time of each subscription
+	Artifacts func() *artifact.Spaces    // artifact space set (follows config hot reload)
+	IsRunning func(name string) bool     // whether a subscription is running
+	Trigger   func(name string) error    // trigger a subscription manually (runs in the background)
+	// CheckIdle returns nil when no subscription is running; config write endpoints call it
+	// before persisting.
+	CheckIdle func() error
+	// Preflight returns the startup preflight report; nil until the preflight has completed.
+	Preflight func() *runner.PreflightReport
+	// TestSearch tests the search service config with the form values (not persisted): sends
+	// one minimal query.
+	TestSearch func(ctx context.Context, cfg repository.SearchConfig, secret string) (string, error)
+	// TestTarget sends a test email to a push target.
 	TestTarget func(name string) error
-	// TestLLM 用表单值(不落库)测试模型配置:发一次最小对话请求。
+	// TestLLM tests the LLM config with the form values (not persisted): sends one minimal chat
+	// request.
 	TestLLM func(ctx context.Context, cfg repository.LLMConfig, apiKey string) (string, error)
-	// TestMailer 用表单值(不落库)测试发送器配置:发测试邮件/写测试产物。
+	// TestMailer tests the mailer config with the form values (not persisted): sends a test
+	// email / writes a test artifact.
 	TestMailer func(ctx context.Context, cfg repository.MailerConfig, password, to string) (string, error)
-	// Apply 从数据库重载配置并重建调度。
+	// Apply reloads the config from the database and rebuilds the scheduler.
 	Apply func() error
-	// Repo 是配置存储(含运行记录)。
+	// Repo is the config store (including run records).
 	Repo repository.Repository
-	Log  *klog.Helper // 日志(访问埋点)
+	Log  *klog.Helper // logger (access logging)
 }
 
-// Server 是管理界面后端。
+// Server is the web console backend.
 type Server struct {
 	d Deps
 }
 
-// New 创建 kratos HTTP Server 并注册全部路由与 SPA 托管。
+// New creates the kratos HTTP server and registers all routes and SPA hosting.
 func New(d Deps, addr string) *khttp.Server {
 	if d.Log == nil {
 		d.Log = logger.NewDiscard()
@@ -91,6 +104,7 @@ func New(d Deps, addr string) *khttp.Server {
 	api.PUT("/settings/{section}", s.putSettings)
 	api.POST("/settings/llm/test", s.llmTestPost)
 	api.POST("/settings/mailer/test", s.mailerTestPost)
+	api.POST("/settings/search/test", s.searchTestPost)
 	api.GET("/secrets", s.listSecrets)
 	api.DELETE("/secrets/{name}", s.deleteSecret)
 	api.POST("/apply", s.applyPost)
@@ -105,7 +119,7 @@ func New(d Deps, addr string) *khttp.Server {
 	return srv
 }
 
-// accessLog 是访问日志过滤器:为每个请求记录 method/path/code/duration 埋点。
+// accessLog is the access-log filter: it records method/path/code/duration for every request.
 func (s *Server) accessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		start := time.Now()
@@ -121,7 +135,7 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 	})
 }
 
-// statusWriter 捕获响应状态码。
+// statusWriter captures the response status code.
 type statusWriter struct {
 	http.ResponseWriter
 	code int
@@ -129,7 +143,7 @@ type statusWriter struct {
 
 func (w *statusWriter) WriteHeader(code int) { w.code = code; w.ResponseWriter.WriteHeader(code) }
 
-// ---- 通用辅助 ----
+// ---- shared helpers ----
 
 func writeJSON(ctx khttp.Context, status int, v any) error {
 	return ctx.JSON(status, v)
@@ -139,33 +153,49 @@ func apiError(ctx khttp.Context, status int, err error) error {
 	return ctx.JSON(status, map[string]string{"error": err.Error()})
 }
 
-// respondOK 写入成功结果并自动应用配置;应用失败不回滚持久化,以 warning 提示。
+// respondOK writes a success result and applies the config automatically; if applying fails, the
+// persisted data is not rolled back and a warning is returned instead.
 func (s *Server) respondOK(ctx khttp.Context) error {
 	resp := map[string]any{"ok": true}
 	if err := s.d.Apply(); err != nil {
 		resp["applied"] = false
-		resp["warning"] = "已保存,但应用失败:" + err.Error()
+		resp["warning"] = "saved, but applying the configuration failed: " + err.Error()
 	} else {
 		resp["applied"] = true
 	}
 	return ctx.JSON(http.StatusOK, resp)
 }
 
-func decode(r *http.Request, dst any) error {
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		return fmt.Errorf("读取请求体: %w", err)
+// requireIdle rejects config writes while a subscription is running. The write endpoints all
+// persist first and hot reload afterwards: once the hot reload has been refused, the database
+// already holds the new values while the process keeps using the old ones, so the guard must
+// sit before persisting.
+func (s *Server) requireIdle(ctx khttp.Context) error {
+	if s.d.CheckIdle == nil {
+		return nil
 	}
-	if len(strings.TrimSpace(string(body))) == 0 {
-		return fmt.Errorf("请求体为空")
-	}
-	if err := json.Unmarshal(body, dst); err != nil {
-		return fmt.Errorf("请求体不是合法 JSON:%v", err)
+	if err := s.d.CheckIdle(); err != nil {
+		return apiError(ctx, http.StatusConflict, err)
 	}
 	return nil
 }
 
-// validName 校验实体名称:非空、无保留字、仅中英文/数字/下划线/连字符。
+func decode(r *http.Request, dst any) error {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return fmt.Errorf("read request body: %w", err)
+	}
+	if len(strings.TrimSpace(string(body))) == 0 {
+		return fmt.Errorf("request body is empty")
+	}
+	if err := json.Unmarshal(body, dst); err != nil {
+		return fmt.Errorf("request body is not valid JSON: %v", err)
+	}
+	return nil
+}
+
+// validName validates an entity name: non-empty, not a reserved word, and only Chinese/English
+// letters, digits, underscores and hyphens.
 var (
 	nameRe   = regexp.MustCompile(`^[\p{Han}\p{L}\p{N}_-]{1,64}$`)
 	reserved = map[string]bool{"new": true, "edit": true}
@@ -173,13 +203,13 @@ var (
 
 func validName(name string) error {
 	if name == "" {
-		return fmt.Errorf("名称不能为空")
+		return fmt.Errorf("name must not be empty")
 	}
 	if reserved[name] {
-		return fmt.Errorf("名称 %q 为保留字,请换一个", name)
+		return fmt.Errorf("name %q is reserved, choose another one", name)
 	}
 	if !nameRe.MatchString(name) {
-		return fmt.Errorf("名称只能包含中英文、数字、下划线和连字符,长度 1-64")
+		return fmt.Errorf("name may only contain Chinese and English letters, digits, underscores and hyphens, length 1-64")
 	}
 	return nil
 }
@@ -188,7 +218,7 @@ func ctxParam(ctx khttp.Context, key string) string {
 	return ctx.Vars().Get(key)
 }
 
-// ---- 概览 / 配置 ----
+// ---- overview / config ----
 
 func (s *Server) overview(ctx khttp.Context) error {
 	cfg := s.d.Config()
@@ -244,16 +274,22 @@ func (s *Server) health(ctx khttp.Context) error {
 		}
 	}
 	runs, _ := s.d.Repo.CountRuns(ctx)
+	// startup preflight report: the preflight runs in the background and is null until completed
+	var preflight *runner.PreflightReport
+	if s.d.Preflight != nil {
+		preflight = s.d.Preflight()
+	}
 	return writeJSON(ctx, http.StatusOK, map[string]any{
 		"version":       s.d.Version,
 		"uptime":        time.Since(s.d.StartedAt).Round(time.Second).String(),
 		"subscriptions": len(cfg.Subscriptions),
 		"running":       running,
 		"history":       runs,
+		"preflight":     preflight,
 	})
 }
 
-// ---- 主题 ----
+// ---- topics ----
 
 type topicOut struct {
 	repository.Topic
@@ -274,6 +310,9 @@ func (s *Server) listTopics(ctx khttp.Context) error {
 }
 
 func (s *Server) createTopic(ctx khttp.Context) error {
+	if err := s.requireIdle(ctx); err != nil {
+		return err
+	}
 	var t repository.Topic
 	if err := decode(ctx.Request(), &t); err != nil {
 		return apiError(ctx, http.StatusBadRequest, err)
@@ -282,7 +321,7 @@ func (s *Server) createTopic(ctx khttp.Context) error {
 		return apiError(ctx, http.StatusBadRequest, err)
 	}
 	if strings.TrimSpace(t.Prompt) == "" {
-		return apiError(ctx, http.StatusBadRequest, fmt.Errorf("prompt 不能为空:主题必须是一段 prompt"))
+		return apiError(ctx, http.StatusBadRequest, fmt.Errorf("prompt must not be empty: a topic must be a prompt"))
 	}
 	if err := s.d.Repo.UpsertTopic(ctx, t); err != nil {
 		return apiError(ctx, http.StatusInternalServerError, err)
@@ -291,6 +330,9 @@ func (s *Server) createTopic(ctx khttp.Context) error {
 }
 
 func (s *Server) updateTopic(ctx khttp.Context) error {
+	if err := s.requireIdle(ctx); err != nil {
+		return err
+	}
 	name := ctxParam(ctx, "name")
 	var in struct {
 		Prompt string `json:"prompt"`
@@ -299,10 +341,10 @@ func (s *Server) updateTopic(ctx khttp.Context) error {
 		return apiError(ctx, http.StatusBadRequest, err)
 	}
 	if _, err := s.d.Repo.GetTopic(ctx, name); err != nil {
-		return apiError(ctx, http.StatusNotFound, fmt.Errorf("主题 %q 不存在", name))
+		return apiError(ctx, http.StatusNotFound, fmt.Errorf("topic %q does not exist", name))
 	}
 	if strings.TrimSpace(in.Prompt) == "" {
-		return apiError(ctx, http.StatusBadRequest, fmt.Errorf("prompt 不能为空:主题必须是一段 prompt"))
+		return apiError(ctx, http.StatusBadRequest, fmt.Errorf("prompt must not be empty: a topic must be a prompt"))
 	}
 	if err := s.d.Repo.UpsertTopic(ctx, repository.Topic{Name: name, Prompt: in.Prompt}); err != nil {
 		return apiError(ctx, http.StatusInternalServerError, err)
@@ -311,13 +353,16 @@ func (s *Server) updateTopic(ctx khttp.Context) error {
 }
 
 func (s *Server) deleteTopic(ctx khttp.Context) error {
+	if err := s.requireIdle(ctx); err != nil {
+		return err
+	}
 	if err := s.d.Repo.DeleteTopic(ctx, ctxParam(ctx, "name")); err != nil {
 		return apiError(ctx, http.StatusConflict, err)
 	}
 	return s.respondOK(ctx)
 }
 
-// ---- 推送目标 ----
+// ---- push targets ----
 
 type targetOut struct {
 	repository.Target
@@ -338,6 +383,9 @@ func (s *Server) listTargets(ctx khttp.Context) error {
 }
 
 func (s *Server) createTarget(ctx khttp.Context) error {
+	if err := s.requireIdle(ctx); err != nil {
+		return err
+	}
 	var t repository.Target
 	if err := decode(ctx.Request(), &t); err != nil {
 		return apiError(ctx, http.StatusBadRequest, err)
@@ -349,7 +397,7 @@ func (s *Server) createTarget(ctx khttp.Context) error {
 		t.Type = "email"
 	}
 	if strings.TrimSpace(t.To) == "" {
-		return apiError(ctx, http.StatusBadRequest, fmt.Errorf("收件邮箱(to)不能为空"))
+		return apiError(ctx, http.StatusBadRequest, fmt.Errorf("recipient email (to) must not be empty"))
 	}
 	if err := s.d.Repo.UpsertTarget(ctx, t); err != nil {
 		return apiError(ctx, http.StatusInternalServerError, err)
@@ -358,21 +406,24 @@ func (s *Server) createTarget(ctx khttp.Context) error {
 }
 
 func (s *Server) updateTarget(ctx khttp.Context) error {
+	if err := s.requireIdle(ctx); err != nil {
+		return err
+	}
 	name := ctxParam(ctx, "name")
 	old, err := s.d.Repo.GetTarget(ctx, name)
 	if err != nil {
-		return apiError(ctx, http.StatusNotFound, fmt.Errorf("推送目标 %q 不存在", name))
+		return apiError(ctx, http.StatusNotFound, fmt.Errorf("push target %q does not exist", name))
 	}
 	var in repository.Target
 	if err := decode(ctx.Request(), &in); err != nil {
 		return apiError(ctx, http.StatusBadRequest, err)
 	}
-	in.Name = old.Name // 名称不可改
+	in.Name = old.Name // the name cannot be changed
 	if in.Type == "" {
 		in.Type = old.Type
 	}
 	if strings.TrimSpace(in.To) == "" {
-		return apiError(ctx, http.StatusBadRequest, fmt.Errorf("收件邮箱(to)不能为空"))
+		return apiError(ctx, http.StatusBadRequest, fmt.Errorf("recipient email (to) must not be empty"))
 	}
 	if err := s.d.Repo.UpsertTarget(ctx, in); err != nil {
 		return apiError(ctx, http.StatusInternalServerError, err)
@@ -381,6 +432,9 @@ func (s *Server) updateTarget(ctx khttp.Context) error {
 }
 
 func (s *Server) deleteTarget(ctx khttp.Context) error {
+	if err := s.requireIdle(ctx); err != nil {
+		return err
+	}
 	if err := s.d.Repo.DeleteTarget(ctx, ctxParam(ctx, "name")); err != nil {
 		return apiError(ctx, http.StatusConflict, err)
 	}
@@ -394,7 +448,7 @@ func (s *Server) targetTestPost(ctx khttp.Context) error {
 	return writeJSON(ctx, http.StatusOK, map[string]any{"ok": true, "sent": true})
 }
 
-// ---- 订阅 ----
+// ---- subscriptions ----
 
 func (s *Server) listSubscriptions(ctx khttp.Context) error {
 	items, err := s.d.Repo.ListSubscriptions(ctx)
@@ -404,14 +458,18 @@ func (s *Server) listSubscriptions(ctx khttp.Context) error {
 	return writeJSON(ctx, http.StatusOK, map[string]any{"items": items})
 }
 
-// saveSubscription 是创建/更新订阅的公共路径:整份配置校验(Finalize)→ 落库 → 应用。
+// saveSubscription is the shared path for creating and updating a subscription: validate the
+// whole config (Finalize) → persist → apply.
 func (s *Server) saveSubscription(ctx khttp.Context, sub repository.Subscription, isNew bool) error {
+	if err := s.requireIdle(ctx); err != nil {
+		return err
+	}
 	if isNew {
 		if err := validName(sub.Name); err != nil {
 			return apiError(ctx, http.StatusBadRequest, err)
 		}
 		if strings.TrimSpace(sub.Synthesis) == "" {
-			sub.Synthesis = repository.DefaultSynthesis // 合成提示词缺省回填
+			sub.Synthesis = repository.DefaultSynthesis // backfill the default synthesis prompt
 		}
 	}
 	cur := *s.d.Config()
@@ -449,17 +507,20 @@ func (s *Server) createSubscription(ctx khttp.Context) error {
 func (s *Server) updateSubscription(ctx khttp.Context) error {
 	name := ctxParam(ctx, "name")
 	if _, err := s.d.Repo.GetSubscription(ctx, name); err != nil {
-		return apiError(ctx, http.StatusNotFound, fmt.Errorf("订阅 %q 不存在", name))
+		return apiError(ctx, http.StatusNotFound, fmt.Errorf("subscription %q does not exist", name))
 	}
 	var in repository.Subscription
 	if err := decode(ctx.Request(), &in); err != nil {
 		return apiError(ctx, http.StatusBadRequest, err)
 	}
-	in.Name = name // 名称即订阅身份,不可改
+	in.Name = name // the name is the identity of the subscription and cannot be changed
 	return s.saveSubscription(ctx, in, false)
 }
 
 func (s *Server) deleteSubscription(ctx khttp.Context) error {
+	if err := s.requireIdle(ctx); err != nil {
+		return err
+	}
 	if err := s.d.Repo.DeleteSubscription(ctx, ctxParam(ctx, "name")); err != nil {
 		return apiError(ctx, http.StatusInternalServerError, err)
 	}
@@ -473,26 +534,31 @@ func (s *Server) runSubscriptionPost(ctx khttp.Context) error {
 	return writeJSON(ctx, http.StatusOK, map[string]any{"ok": true, "started": true})
 }
 
-// ---- 设置 / 敏感数据 ----
+// ---- settings / secrets ----
 
 func (s *Server) getSettings(ctx khttp.Context) error {
 	cfg := s.d.Config()
 	secrets, _ := s.d.Repo.ListSecrets(ctx)
 	return writeJSON(ctx, http.StatusOK, map[string]any{
 		"llm": cfg.LLM, "mailer": cfg.Mailer, "server": cfg.Server, "storage": cfg.Storage,
+		"search": cfg.Search, "runtime": cfg.Runtime,
 		"secrets": secrets,
 	})
 }
 
-// putSettings 保存设置分区。请求体为分区配置,附带可选 secret(该分区密钥的明文,
-// 非空则随本次保存一并加密落库,留空不动已存密钥)。
+// putSettings saves a settings section. The request body is the section's config with an
+// optional secret (the plaintext of that section's key; when non-empty it is encrypted and
+// persisted together with this save, and when left empty the stored key is left untouched).
 func (s *Server) putSettings(ctx khttp.Context) error {
+	if err := s.requireIdle(ctx); err != nil {
+		return err
+	}
 	section := ctxParam(ctx, "section")
 	cur := *s.d.Config()
 
 	var secretName, secret string
 	var persist func() error
-	var persistSecrets func() error // 多密钥分区(如 storage 的逐空间密码)
+	var persistSecrets func() error // sections with multiple keys (such as the per-space passwords of storage)
 	switch section {
 	case "llm":
 		var in struct {
@@ -526,8 +592,9 @@ func (s *Server) putSettings(ctx khttp.Context) error {
 	case "storage":
 		var in struct {
 			repository.StorageConfig
-			// Secrets 是逐空间密码表:键为空间名,值为明文密码(非空则加密落库为
-			// storage.<空间名>.password);留空的键不动已存密钥。
+			// Secrets is the per-space password table: keys are space names and values are
+			// plaintext passwords (when non-empty they are encrypted and persisted as
+			// storage.<space>.password); keys left empty leave the stored key untouched.
 			Secrets map[string]string `json:"secrets"`
 		}
 		if err := decode(ctx.Request(), &in); err != nil {
@@ -547,14 +614,37 @@ func (s *Server) putSettings(ctx khttp.Context) error {
 			}
 			return nil
 		}
+	case "search":
+		var in struct {
+			repository.SearchConfig
+			// Secret is the plaintext key of the first provider (when non-empty it is encrypted and
+			// persisted as search.<type>.api_key); when left empty the stored key is left untouched.
+			Secret string `json:"secret"`
+		}
+		if err := decode(ctx.Request(), &in); err != nil {
+			return apiError(ctx, http.StatusBadRequest, err)
+		}
+		if len(in.Providers) > 0 && strings.TrimSpace(in.Secret) != "" {
+			secretName, secret = config.SearchAPIKeyName(in.Providers[0].Type), in.Secret
+		}
+		cur.Search = in.SearchConfig
+		persist = func() error { return s.d.Repo.PutSetting(ctx, "search", in.SearchConfig) }
+	case "runtime":
+		var in repository.RuntimeConfig
+		if err := decode(ctx.Request(), &in); err != nil {
+			return apiError(ctx, http.StatusBadRequest, err)
+		}
+		cur.Runtime = in
+		persist = func() error { return s.d.Repo.PutSetting(ctx, "runtime", in) }
 	default:
-		return apiError(ctx, http.StatusNotFound, fmt.Errorf("未知设置分区 %q", section))
+		return apiError(ctx, http.StatusNotFound, fmt.Errorf("unknown settings section %q", section))
 	}
 
 	if err := cur.Finalize(); err != nil {
 		return apiError(ctx, http.StatusBadRequest, err)
 	}
-	// 密钥先于配置落库:加密失败(如未配置主密钥)时本次保存整体不生效
+	// secrets are persisted before the config: if encryption fails (e.g. no master key configured),
+	// the whole save has no effect
 	if secretName != "" && strings.TrimSpace(secret) != "" {
 		if err := s.d.Repo.SetSecret(ctx, secretName, secret); err != nil {
 			return apiError(ctx, http.StatusBadRequest, err)
@@ -572,10 +662,12 @@ func (s *Server) putSettings(ctx khttp.Context) error {
 	return s.respondOK(ctx)
 }
 
-// ---- 设置连通性测试(表单值,不落库) ----
+// ---- settings connectivity tests (form values, not persisted) ----
 
-// llmTestPost 用表单中的模型配置发起一次最小对话请求,验证配置与密钥可用。
-// secret 为表单中输入的 API Key(空则回退环境变量/已保存密文)。
+// llmTestPost sends one minimal chat request with the LLM config from the form, verifying that
+// the config and the key are usable.
+// secret is the API key entered in the form (when empty it falls back to environment variables /
+// the stored ciphertext).
 func (s *Server) llmTestPost(ctx khttp.Context) error {
 	var in struct {
 		Config repository.LLMConfig `json:"config"`
@@ -585,7 +677,7 @@ func (s *Server) llmTestPost(ctx khttp.Context) error {
 		return apiError(ctx, http.StatusBadRequest, err)
 	}
 	if s.d.TestLLM == nil {
-		return apiError(ctx, http.StatusServiceUnavailable, fmt.Errorf("模型测试不可用"))
+		return apiError(ctx, http.StatusServiceUnavailable, fmt.Errorf("LLM test unavailable"))
 	}
 	msg, err := s.d.TestLLM(ctx, in.Config, in.Secret)
 	if err != nil {
@@ -594,9 +686,11 @@ func (s *Server) llmTestPost(ctx khttp.Context) error {
 	return writeJSON(ctx, http.StatusOK, map[string]any{"ok": true, "message": msg})
 }
 
-// mailerTestPost 用表单中的发送器配置发送测试邮件(站内信模式写入测试产物)。
-// secret 为表单中输入的授权码(空则使用已保存密文);to 为可选测试收件人,
-// 缺省取第一个 email 推送目标的收件地址。
+// mailerTestPost sends a test email with the mailer config from the form (in in-app message mode
+// it writes a test artifact).
+// secret is the authorization code entered in the form (when empty the stored ciphertext is
+// used); to is an optional test recipient, defaulting to the recipient address of the first
+// email push target.
 func (s *Server) mailerTestPost(ctx khttp.Context) error {
 	var in struct {
 		Config repository.MailerConfig `json:"config"`
@@ -607,7 +701,7 @@ func (s *Server) mailerTestPost(ctx khttp.Context) error {
 		return apiError(ctx, http.StatusBadRequest, err)
 	}
 	if s.d.TestMailer == nil {
-		return apiError(ctx, http.StatusServiceUnavailable, fmt.Errorf("发送器测试不可用"))
+		return apiError(ctx, http.StatusServiceUnavailable, fmt.Errorf("mailer test unavailable"))
 	}
 	msg, err := s.d.TestMailer(ctx, in.Config, in.Secret, in.To)
 	if err != nil {
@@ -616,7 +710,28 @@ func (s *Server) mailerTestPost(ctx khttp.Context) error {
 	return writeJSON(ctx, http.StatusOK, map[string]any{"ok": true, "message": msg})
 }
 
-// listSecrets 只返回已配置的敏感数据名称(不回传明文)。
+// searchTestPost sends one minimal query with the search config from the form, verifying that
+// the search service and the key are usable.
+// secret is the key entered in the form (when empty it falls back to the stored ciphertext).
+func (s *Server) searchTestPost(ctx khttp.Context) error {
+	var in struct {
+		Config repository.SearchConfig `json:"config"`
+		Secret string                  `json:"secret"`
+	}
+	if err := decode(ctx.Request(), &in); err != nil {
+		return apiError(ctx, http.StatusBadRequest, err)
+	}
+	if s.d.TestSearch == nil {
+		return apiError(ctx, http.StatusServiceUnavailable, fmt.Errorf("search test unavailable"))
+	}
+	msg, err := s.d.TestSearch(ctx, in.Config, in.Secret)
+	if err != nil {
+		return writeJSON(ctx, http.StatusOK, map[string]any{"ok": false, "message": err.Error()})
+	}
+	return writeJSON(ctx, http.StatusOK, map[string]any{"ok": true, "message": msg})
+}
+
+// listSecrets only returns the names of configured secrets (no plaintext is returned).
 func (s *Server) listSecrets(ctx khttp.Context) error {
 	names, err := s.d.Repo.ListSecrets(ctx)
 	if err != nil {
@@ -625,8 +740,11 @@ func (s *Server) listSecrets(ctx khttp.Context) error {
 	return writeJSON(ctx, http.StatusOK, map[string]any{"items": names})
 }
 
-// deleteSecret 删除已保存的敏感数据。
+// deleteSecret deletes a saved secret.
 func (s *Server) deleteSecret(ctx khttp.Context) error {
+	if err := s.requireIdle(ctx); err != nil {
+		return err
+	}
 	name := ctxParam(ctx, "name")
 	if err := s.d.Repo.DeleteSecret(ctx, name); err != nil {
 		return apiError(ctx, http.StatusNotFound, err)
@@ -635,17 +753,20 @@ func (s *Server) deleteSecret(ctx khttp.Context) error {
 }
 
 func (s *Server) applyPost(ctx khttp.Context) error {
+	if err := s.requireIdle(ctx); err != nil {
+		return err
+	}
 	if err := s.d.Apply(); err != nil {
 		return apiError(ctx, http.StatusInternalServerError, err)
 	}
 	return writeJSON(ctx, http.StatusOK, map[string]any{"ok": true, "applied": true})
 }
 
-// ---- 运行 / 产物 ----
+// ---- runs / artifacts ----
 
 func (s *Server) listRuns(ctx khttp.Context) error {
 	subscription := ctx.Query().Get("subscription")
-	limit := 200 // 缺省上限(与前端列表一致)
+	limit := 200 // default limit (matches the frontend list)
 	if v, err := strconv.Atoi(ctx.Query().Get("limit")); err == nil && v > 0 {
 		limit = v
 	}
@@ -687,7 +808,7 @@ type artifactOut struct {
 func (s *Server) listArtifacts(ctx khttp.Context) error {
 	spaces := s.d.Artifacts()
 	if spaces == nil {
-		return apiError(ctx, http.StatusServiceUnavailable, fmt.Errorf("产物空间未就绪"))
+		return apiError(ctx, http.StatusServiceUnavailable, fmt.Errorf("artifact spaces not ready"))
 	}
 	files, err := spaces.List(ctx)
 	if err != nil {
@@ -712,16 +833,16 @@ func (s *Server) listArtifacts(ctx khttp.Context) error {
 	return writeJSON(ctx, http.StatusOK, map[string]any{"items": items})
 }
 
-// artifactContent 读取一个产物文件(HTML 文档)。
+// artifactContent reads one artifact file (an HTML document).
 func (s *Server) artifactContent(ctx khttp.Context) error {
 	spaces := s.d.Artifacts()
 	if spaces == nil {
-		return apiError(ctx, http.StatusServiceUnavailable, fmt.Errorf("产物空间未就绪"))
+		return apiError(ctx, http.StatusServiceUnavailable, fmt.Errorf("artifact spaces not ready"))
 	}
 	space, bucket, name := ctxParam(ctx, "space"), ctxParam(ctx, "bucket"), ctxParam(ctx, "name")
 	raw, err := spaces.Read(ctx, space, bucket, name)
 	if errors.Is(err, storage.ErrNotFound) {
-		return apiError(ctx, http.StatusNotFound, fmt.Errorf("产物不存在"))
+		return apiError(ctx, http.StatusNotFound, fmt.Errorf("artifact does not exist"))
 	}
 	if err != nil {
 		return apiError(ctx, http.StatusBadRequest, err)
@@ -749,20 +870,21 @@ func (s *Server) artifactContent(ctx khttp.Context) error {
 	return writeJSON(ctx, http.StatusOK, out)
 }
 
-// ---- SPA 静态资源 ----
+// ---- SPA static assets ----
 
-// spaHandler 托管前端构建产物:命中文件直接服务,未命中回退 index.html。
+// spaHandler serves the frontend build output: a matched file is served directly, and anything
+// else falls back to index.html.
 func (s *Server) spaHandler() http.Handler {
 	dist, err := fs.Sub(frontend.DistFS, "dist")
 	if err != nil {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			http.Error(w, "前端资产不可用", http.StatusServiceUnavailable)
+			http.Error(w, "frontend assets unavailable", http.StatusServiceUnavailable)
 		})
 	}
 	fileServer := http.FileServer(http.FS(dist))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			http.Error(w, "不支持的请求方法", http.StatusMethodNotAllowed)
+			http.Error(w, "unsupported request method", http.StatusMethodNotAllowed)
 			return
 		}
 		path := strings.TrimPrefix(r.URL.Path, "/")
@@ -776,13 +898,13 @@ func (s *Server) spaHandler() http.Handler {
 		}
 		index, err := dist.Open("index.html")
 		if err != nil {
-			http.Error(w, "前端资产未构建:请运行 make frontend", http.StatusServiceUnavailable)
+			http.Error(w, "frontend assets not built: run make frontend", http.StatusServiceUnavailable)
 			return
 		}
 		defer index.Close()
 		data, err := io.ReadAll(index)
 		if err != nil {
-			http.Error(w, "读取前端资产失败", http.StatusInternalServerError)
+			http.Error(w, "failed to read frontend assets", http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

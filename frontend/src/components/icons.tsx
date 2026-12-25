@@ -1,4 +1,4 @@
-// 内联 SVG 图标(线性风格,24x24,stroke=currentColor)。
+// Inline SVG icons (line style, 24x24, stroke=currentColor).
 import type { SVGProps } from 'react'
 
 type P = SVGProps<SVGSVGElement>

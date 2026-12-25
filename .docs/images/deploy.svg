@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="880" height="544" viewBox="0 0 880 544" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="deploy-title deploy-desc" id="deploy-root">
+  <title id="deploy-title">打包、安装与运行布局</title>
+  <desc id="deploy-desc">make package 产出安装包,install.sh 把它装到主机上的 /usr/local/infosentinel 并注册 systemd 服务;服务读取 config 目录、读写 .tests 目录,并访问模型、搜索、网页与 SMTP 等外部服务。</desc>
+  <defs>
+      <style>#deploy-root { --color-paper:   #f4f6fa;
+      --color-ink:     #17202f;
+      --color-muted:   #55617a;
+      --color-accent:  #2456d6;
+      --font-sans:     'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-mono:     'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; }
+      #deploy-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #deploy-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#deploy-root .diagram-container { overflow-x: visible; }
+}</style>
+    <marker id="deploy-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#55617a"/></marker>
+    <marker id="deploy-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2456d6"/></marker>
+    <marker id="deploy-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1f4ec5"/></marker>
+    <marker id="deploy-arrow-soft" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#646e80"/></marker>
+  </defs>
+  <rect width="100%" height="100%" rx="8" fill="#f4f6fa"/>
+<rect x="40" y="152" width="288" height="160" rx="8" fill="#17202f" stroke="#17202f" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.1"/>
+<rect x="56" y="144" width="136" height="16" rx="2" fill="#f4f6fa"/>
+<text x="124" y="156" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">仓库:make package</text>
+<rect x="360" y="40" width="480" height="272" rx="8" fill="#17202f" stroke="#17202f" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.1"/>
+<rect x="376" y="32" width="356" height="16" rx="2" fill="#f4f6fa"/>
+<text x="554" y="44" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">主机:/usr/local/infosentinel · 用户 infosentinel</text>
+<rect x="360" y="392" width="480" height="112" rx="8" fill="#17202f" stroke="#17202f" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.1"/>
+<rect x="376" y="384" width="64" height="16" rx="2" fill="#f4f6fa"/>
+<text x="408" y="396" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">外部服务</text>
+<path d="M 304 216 L 392 216" fill="none" stroke="#1f4ec5" stroke-width="1.2" marker-end="url(#deploy-arrow-link)"/>
+<path d="M 492 136 L 492 184" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#deploy-arrow)"/>
+<path d="M 592 216 L 640 216" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#deploy-arrow)"/>
+<path d="M 392 232 L 360 232 Q 352 232 352 240 L 352 448 Q 352 456 360 456 L 516 456" fill="none" stroke="#1f4ec5" stroke-width="1.2" marker-end="url(#deploy-arrow-link)"/>
+<rect x="312" y="196" width="72" height="12" rx="2" fill="#f4f6fa"/>
+<text x="348" y="205" fill="#646e80" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.48">install.sh</text>
+<rect x="500" y="154" width="128" height="12" rx="2" fill="#f4f6fa"/>
+<text x="564" y="163" fill="#646e80" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.48">-c · EnvironmentFile</text>
+<rect x="596" y="192" width="40" height="16" rx="2" fill="#f4f6fa"/>
+<text x="616" y="204" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">读写</text>
+<rect x="370" y="436" width="128" height="12" rx="2" fill="#f4f6fa"/>
+<text x="434" y="445" fill="#646e80" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.48">HTTPS:443 · SMTP:465</text>
+<line x1="40" y1="60" x2="64" y2="60" stroke="#55617a" stroke-width="1.2"/>
+<text x="40" y="72" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">make package 产出:</text>
+<text x="40" y="90" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">bin/ · config/config.example.yaml · scripts/</text>
+<text x="40" y="108" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">含 install / uninstall 与 systemd 单元</text>
+<rect x="64" y="184" width="240" height="64" rx="6" fill="#f4f6fa"/>
+<rect x="64" y="184" width="240" height="64" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="184" y="221" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">安装包</text>
+<text x="184" y="238" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">artifacts/dist/*.tar.gz</text>
+<rect x="72" y="190" width="28" height="12" rx="2" fill="none" stroke="#17202f" stroke-width="0.8" stroke-opacity="0.4"/>
+<text x="86" y="199" fill="#646e80" font-size="7" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.56">PKG</text>
+<rect x="64" y="256" width="240" height="24" rx="4" fill="#17202f" stroke="#55617a" stroke-width="0.8" fill-opacity="0.05"/>
+<text x="72" y="272" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">infosentinel</text>
+<text x="296" y="272" fill="#646e80" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="end">&lt;ver&gt;-&lt;os&gt;-&lt;arch&gt;</text>
+<rect x="392" y="72" width="200" height="64" rx="6" fill="#f4f6fa"/>
+<rect x="392" y="72" width="200" height="64" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="492" y="109" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">config/</text>
+<text x="492" y="126" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">config.yaml · env</text>
+<rect x="400" y="78" width="28" height="12" rx="2" fill="none" stroke="#17202f" stroke-width="0.8" stroke-opacity="0.4"/>
+<text x="414" y="87" fill="#646e80" font-size="7" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.56">CFG</text>
+<rect x="392" y="184" width="200" height="64" rx="6" fill="#f4f6fa"/>
+<rect x="392" y="184" width="200" height="64" rx="6" fill="#2456d6" stroke="#2456d6" stroke-width="1" fill-opacity="0.08"/>
+<text x="492" y="221" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">systemd 服务</text>
+<text x="492" y="238" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">infosentinel.service</text>
+<rect x="400" y="190" width="28" height="12" rx="2" fill="none" stroke="#2456d6" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="414" y="199" fill="#2456d6" font-size="7" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.56">SVC</text>
+<rect x="392" y="256" width="200" height="24" rx="4" fill="#17202f" stroke="#55617a" stroke-width="0.8" fill-opacity="0.05"/>
+<text x="400" y="272" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">bin/infosentinel</text>
+<text x="584" y="272" fill="#646e80" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="end">&lt;ver&gt;</text>
+<rect x="640" y="184" width="200" height="64" rx="6" fill="#f4f6fa"/>
+<rect x="640" y="184" width="200" height="64" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="740" y="221" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">.tests/</text>
+<text x="740" y="238" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">logs/ · artifacts/ · state/</text>
+<rect x="648" y="190" width="32" height="12" rx="2" fill="none" stroke="#17202f" stroke-width="0.8" stroke-opacity="0.4"/>
+<text x="664" y="199" fill="#646e80" font-size="7" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.56">DATA</text>
+<rect x="640" y="256" width="200" height="24" rx="4" fill="#17202f" stroke="#55617a" stroke-width="0.8" fill-opacity="0.05"/>
+<text x="648" y="272" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">infosentinel.db</text>
+<text x="832" y="272" fill="#646e80" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="end">sqlite</text>
+<rect x="516" y="424" width="240" height="64" rx="6" fill="#f4f6fa"/>
+<rect x="516" y="424" width="240" height="64" rx="6" fill="#17202f" stroke="#17202f" stroke-width="1" fill-opacity="0.03" stroke-opacity="0.3"/>
+<text x="636" y="461" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">外部服务</text>
+<text x="636" y="478" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">LLM · search · web · SMTP</text>
+<rect x="524" y="430" width="28" height="12" rx="2" fill="none" stroke="#17202f" stroke-width="0.8" stroke-opacity="0.4"/>
+<text x="538" y="439" fill="#646e80" font-size="7" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.56">EXT</text>
+</svg>

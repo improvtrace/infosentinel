@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="880" height="664" viewBox="0 0 880 664" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="delivery-title delivery-desc" id="delivery-root">
+  <title id="delivery-title">报告的投递路径</title>
+  <desc id="delivery-desc">报告正文渲染为 HTML 文档后按投递类型分流:站内信写入订阅关联的产物空间,邮件经 SMTP 发出并在订阅关联了产物空间时另存一份;产物路径记入运行记录。</desc>
+  <defs>
+      <style>#delivery-root { --color-paper:   #f4f6fa;
+      --color-ink:     #17202f;
+      --color-muted:   #55617a;
+      --color-accent:  #2456d6;
+      --font-sans:     'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-mono:     'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; }
+      #delivery-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #delivery-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#delivery-root .diagram-container { overflow-x: visible; }
+}</style>
+    <marker id="delivery-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#55617a"/></marker>
+    <marker id="delivery-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2456d6"/></marker>
+    <marker id="delivery-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1f4ec5"/></marker>
+    <marker id="delivery-arrow-soft" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#646e80"/></marker>
+  </defs>
+  <rect width="100%" height="100%" rx="8" fill="#f4f6fa"/>
+
+<path d="M 440 88 L 440 128" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#delivery-arrow)"/>
+<path d="M 440 184 L 440 232" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#delivery-arrow)"/>
+<path d="M 440 304 L 440 356" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#delivery-arrow)"/>
+<path d="M 544 268 L 732 268 Q 740 268 740 276 L 740 356" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#delivery-arrow)"/>
+<path d="M 440 412 L 440 464" fill="none" stroke="#55617a" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#delivery-arrow)"/>
+<path d="M 320 384 L 256 384 Q 248 384 248 392 L 248 592 Q 248 600 256 600 L 320 600" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#delivery-arrow)"/>
+<path d="M 440 520 L 440 576" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#delivery-arrow)"/>
+<path d="M 740 412 L 740 592 Q 740 600 732 600 L 560 600" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#delivery-arrow)"/>
+<rect x="448" y="324" width="40" height="12" rx="2" fill="#f4f6fa"/>
+<text x="468" y="333" fill="#646e80" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.48">smtp</text>
+<rect x="616" y="244" width="52" height="16" rx="2" fill="#f4f6fa"/>
+<text x="642" y="256" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">站内信</text>
+<rect x="448" y="430" width="124" height="16" rx="2" fill="#f4f6fa"/>
+<text x="510" y="442" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">订阅关联了产物空间</text>
+<rect x="140" y="484" width="100" height="16" rx="2" fill="#f4f6fa"/>
+<text x="190" y="496" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">未关联产物空间</text>
+<rect x="320" y="40" width="240" height="48" rx="24" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="440" y="60" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">标题与正文</text>
+<text x="440" y="77" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">pusher.Message</text>
+<rect x="320" y="128" width="240" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="320" y="128" width="240" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="440" y="154" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">渲染为 HTML 文档</text>
+<text x="440" y="171" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">render.EmailHTML</text>
+<polygon points="440,232 544,268 440,304 336,268" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="440" y="272" fill="#17202f" font-size="12" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">mailer.type</text>
+<rect x="320" y="356" width="240" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="320" y="356" width="240" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="440" y="382" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">发送 HTML 邮件</text>
+<text x="440" y="399" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">SMTP · 465 / 587</text>
+<rect x="640" y="356" width="200" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="640" y="356" width="200" height="56" rx="6" fill="#2456d6" stroke="#2456d6" stroke-width="1" fill-opacity="0.08"/>
+<text x="740" y="382" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">写入产物空间</text>
+<text x="740" y="399" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">artifact.Manager.Save</text>
+<rect x="320" y="464" width="240" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="320" y="464" width="240" height="56" rx="6" fill="#17202f" stroke="#17202f" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.02" stroke-opacity="0.2"/>
+<text x="440" y="490" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">另存一份到产物空间</text>
+<text x="440" y="507" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">space != ""</text>
+<rect x="320" y="576" width="240" height="48" rx="24" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="440" y="596" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">记入运行记录</text>
+<text x="440" y="613" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">artifacts[] · FinishRun</text>
+</svg>

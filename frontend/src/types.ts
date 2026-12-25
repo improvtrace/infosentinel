@@ -1,4 +1,4 @@
-// 与后端 REST API(/api/*)的 JSON 结构一一对应。
+// Mirrors the JSON structures of the backend REST API (/api/*) one to one.
 
 export interface Topic {
   name: string
@@ -16,8 +16,8 @@ export interface Target {
 
 export interface Subscription {
   name: string
-  topics: string[] // 关联的主题名,可多个(一个主题可被多个订阅引用)
-  synthesis: string // 合成提示词:多主题报告合并指令
+  topics: string[] // Names of the linked topics; multiple allowed (a topic can be referenced by several subscriptions)
+  synthesis: string // Synthesis prompt: instructions for merging the reports of multiple topics
   cron: string
   targets: string[] // 推送目标名,可多个
   space: string // 产物空间名(单个;空 = 不写产物空间)
@@ -51,6 +51,8 @@ export interface LLMConfig {
   temperature: number
   timeout_sec: number
   max_step: number
+  thinking?: string // enabled | disabled;空 = 不下发,由服务端默认决定
+  reasoning_effort?: string // low | high | max;仅思考模式开启时有意义,空 = 不下发
 }
 
 export interface SmtpConfig {
@@ -102,11 +104,40 @@ export interface ServerConfig {
   addr: string
 }
 
+export interface SearchProviderConfig {
+  type: string // deepseek
+  base_url: string
+}
+
+export interface SearchConfig {
+  providers: SearchProviderConfig[] // 按顺序尝试,前者不可用时顺延
+}
+
+export interface RuntimeConfig {
+  timezone?: string // IANA 时区名;空 = 系统本地时区
+}
+
 export interface Settings {
   llm: LLMConfig
   mailer: MailerConfig
   server: ServerConfig
   storage: StorageConfig
+  search: SearchConfig
+  runtime: RuntimeConfig
+}
+
+// 启动预检的一项结果:ok 与 skipped 都为 false 表示未通过
+export interface PreflightCheck {
+  name: string
+  ok: boolean
+  skipped: boolean
+  message: string
+  duration: string
+}
+
+export interface PreflightReport {
+  at: string
+  checks: PreflightCheck[]
 }
 
 export interface ArtifactFile {
@@ -160,6 +191,8 @@ export interface Config {
   mailer: MailerConfig
   server: ServerConfig
   storage: StorageConfig
+  search: SearchConfig
+  runtime: RuntimeConfig
 }
 
 // 合成提示词默认值(与后端 repository.DefaultSynthesis 保持一致,新建订阅时预填)

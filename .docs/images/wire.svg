@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="880" height="540" viewBox="0 0 880 540" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="wire-title wire-desc" id="wire-root">
+  <title id="wire-title">依赖注入与应用组装</title>
+  <desc id="wire-desc">按依赖深度分四层:kratos App 依赖 logger、Repository、Config、Resolver 与 Bootstrap;后三者由 Data 提供实现或构造;Data 与 logger 又依赖 Bootstrap。</desc>
+  <defs>
+      <style>#wire-root { --color-paper:   #f4f6fa;
+      --color-ink:     #17202f;
+      --color-muted:   #55617a;
+      --color-accent:  #2456d6;
+      --font-sans:     'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-mono:     'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; }
+      #wire-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #wire-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#wire-root .diagram-container { overflow-x: visible; }
+}</style>
+    <marker id="wire-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#55617a"/></marker>
+    <marker id="wire-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2456d6"/></marker>
+    <marker id="wire-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1f4ec5"/></marker>
+    <marker id="wire-arrow-soft" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#646e80"/></marker>
+  </defs>
+  <rect width="100%" height="100%" rx="8" fill="#f4f6fa"/>
+
+<path d="M 296 96 L 296 116 Q 296 124 288 124 L 168 124 Q 160 124 160 132 L 160 152" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#wire-arrow)"/>
+<path d="M 360 96 L 360 152" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#wire-arrow)"/>
+<path d="M 560 96 L 560 152" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#wire-arrow)"/>
+<path d="M 584 96 L 584 124 Q 584 132 592 132 L 752 132 Q 760 132 760 140 L 760 152" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#wire-arrow)"/>
+<path d="M 280 68 L 64 68 Q 56 68 56 76 L 56 412 Q 56 420 64 420 L 360 420" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#wire-arrow)"/>
+<path d="M 600 68 L 680 68" fill="none" stroke="#55617a" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#wire-arrow)"/>
+<path d="M 360 208 L 360 228 Q 360 236 368 236 L 392 236 Q 400 236 400 244 L 400 264" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#wire-arrow)"/>
+<path d="M 560 208 L 560 228 Q 560 236 552 236 L 488 236 Q 480 236 480 244 L 480 264" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#wire-arrow)"/>
+<path d="M 760 208 L 760 284 Q 760 292 752 292 L 520 292" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#wire-arrow)"/>
+<path d="M 160 208 L 160 396 Q 160 404 168 404 L 360 404" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#wire-arrow)"/>
+<path d="M 440 320 L 440 376" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#wire-arrow)"/>
+<text x="40" y="472" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">箭头 = 构造来源:上层对象由下层对象构造或绑定而来,构造代码由 wire 在编译期生成(wire_gen.go)。</text>
+<text x="40" y="496" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">虚线 = 不进静态图:runner、scheduler、产物空间、pusher 与 agent 由 newApp 的闭包按数据库配置构建,每次 Apply() 重建。</text>
+<rect x="280" y="40" width="320" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="280" y="40" width="320" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="440" y="66" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">kratos App</text>
+<text x="440" y="83" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">newApp · initApp</text>
+<rect x="680" y="40" width="160" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="680" y="40" width="160" height="56" rx="6" fill="#17202f" stroke="#17202f" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.02" stroke-opacity="0.2"/>
+<text x="760" y="66" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">运行时重建的对象</text>
+<text x="760" y="83" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">runner · sched · spaces</text>
+<rect x="80" y="152" width="160" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="80" y="152" width="160" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="160" y="178" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">logger</text>
+<text x="160" y="195" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">pkg/logger</text>
+<rect x="280" y="152" width="160" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="280" y="152" width="160" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="360" y="178" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">Repository</text>
+<text x="360" y="195" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">wire.Bind</text>
+<rect x="480" y="152" width="160" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="480" y="152" width="160" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="560" y="178" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">Config</text>
+<text x="560" y="195" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">newConfig · LoadConfig</text>
+<rect x="680" y="152" width="160" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="680" y="152" width="160" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="760" y="178" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">Resolver</text>
+<text x="760" y="195" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">config.NewResolver</text>
+<rect x="360" y="264" width="160" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="360" y="264" width="160" height="56" rx="6" fill="#17202f" stroke="#55617a" stroke-width="1" fill-opacity="0.05"/>
+<text x="440" y="290" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">Data</text>
+<text x="440" y="307" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">ent · SQLite · migrate</text>
+<rect x="360" y="376" width="160" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="360" y="376" width="160" height="56" rx="6" fill="#55617a" stroke="#646e80" stroke-width="1" fill-opacity="0.1"/>
+<text x="440" y="402" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">Bootstrap</text>
+<text x="440" y="419" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">config.yaml</text>
+<rect x="196" y="158" width="36" height="12" rx="2" fill="#17202f" fill-opacity="0.05"/><text x="214" y="167" fill="#55617a" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.64">1 in</text>
+<rect x="396" y="158" width="36" height="12" rx="2" fill="#17202f" fill-opacity="0.05"/><text x="414" y="167" fill="#55617a" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.64">1 in</text>
+<rect x="596" y="158" width="36" height="12" rx="2" fill="#17202f" fill-opacity="0.05"/><text x="614" y="167" fill="#55617a" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.64">1 in</text>
+<rect x="796" y="158" width="36" height="12" rx="2" fill="#17202f" fill-opacity="0.05"/><text x="814" y="167" fill="#55617a" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.64">1 in</text>
+<rect x="476" y="270" width="36" height="12" rx="2" fill="#17202f" fill-opacity="0.05"/><text x="494" y="279" fill="#55617a" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.64">3 in</text>
+<rect x="476" y="382" width="36" height="12" rx="2" fill="#17202f" fill-opacity="0.05"/><text x="494" y="391" fill="#55617a" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.64">3 in</text>
+<rect x="796" y="46" width="36" height="12" rx="2" fill="#17202f" fill-opacity="0.05"/><text x="814" y="55" fill="#55617a" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.64">1 in</text>
+</svg>

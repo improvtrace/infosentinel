@@ -36,7 +36,7 @@ export default function App() {
   )
 }
 
-// 导航项(与路由一致)
+// Navigation items (kept consistent with the routes)
 export const NAV = [
   { to: '/', label: '概览' },
   { to: '/subscriptions', label: '订阅管理' },

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="880" height="508" viewBox="0 0 880 508" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="layers-title layers-desc" id="layers-root">
+  <title id="layers-title">分层与依赖方向</title>
+  <desc id="layers-desc">六层自上而下:界面、入口、编排、模型与接口、数据实现、SQLite 存储;上层只依赖下层,模型与接口层是唯一的耦合点。</desc>
+  <defs>
+      <style>#layers-root { --color-paper:   #f4f6fa;
+      --color-ink:     #17202f;
+      --color-muted:   #55617a;
+      --color-accent:  #2456d6;
+      --font-sans:     'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-mono:     'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; }
+      #layers-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #layers-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#layers-root .diagram-container { overflow-x: visible; }
+}</style>
+    <marker id="layers-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#55617a"/></marker>
+    <marker id="layers-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2456d6"/></marker>
+    <marker id="layers-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1f4ec5"/></marker>
+    <marker id="layers-arrow-soft" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#646e80"/></marker>
+    <clipPath id="layers-layers-stack"><rect x="72" y="72" width="768" height="336" rx="6"/></clipPath>
+  </defs>
+  <rect width="100%" height="100%" rx="8" fill="#f4f6fa"/>
+<g clip-path="url(#layers-layers-stack)">
+<rect x="72" y="72" width="768" height="56" fill="#ffffff" stroke="#17202f" stroke-width="0.8" stroke-opacity="0.1"/>
+<rect x="72" y="128" width="768" height="56" fill="#f4f6fa" stroke="#17202f" stroke-width="0.8" stroke-opacity="0.1"/>
+<rect x="72" y="184" width="768" height="56" fill="#ffffff" stroke="#17202f" stroke-width="0.8" stroke-opacity="0.1"/>
+<rect x="72" y="240" width="768" height="56" fill="#2456d6" stroke="#2456d6" stroke-width="1.2" fill-opacity="0.08"/>
+<rect x="72" y="296" width="768" height="56" fill="#ffffff" stroke="#17202f" stroke-width="0.8" stroke-opacity="0.1"/>
+<rect x="72" y="352" width="768" height="56" fill="#f4f6fa" stroke="#17202f" stroke-width="0.8" stroke-opacity="0.1"/>
+</g>
+<rect x="72" y="72" width="768" height="336" rx="6" fill="none" stroke="#55617a" stroke-width="1"/>
+<path d="M 48 72 L 48 408" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#layers-arrow)"/>
+<text x="48" y="56" fill="#646e80" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">依赖方向</text>
+<line x1="40" y1="432" x2="64" y2="432" stroke="#55617a" stroke-width="1.2"/>
+<text x="40" y="444" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">分层之外,各层均可引用:backend/pkg/*(横切能力)与 internal/config(引导配置 + 密钥解析)</text>
+<text x="40" y="462" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">规则:handler 只做参数校验与编解码;SQL 只出现在 data(ent)与 migrate(迁移 SQL)。</text>
+<text x="96" y="105" fill="#646e80" font-size="8" font-weight="600" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start" letter-spacing="1.12">L6</text>
+<text x="136" y="105" fill="#17202f" font-size="14" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">界面</text>
+<text x="264" y="105" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">React 单页应用,内嵌进二进制</text>
+<text x="816" y="105" fill="#646e80" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="end">frontend/</text>
+<text x="96" y="161" fill="#646e80" font-size="8" font-weight="600" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start" letter-spacing="1.12">L5</text>
+<text x="136" y="161" fill="#17202f" font-size="14" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">入口</text>
+<text x="264" y="161" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">命令行 · HTTP 接口 · cron 调度</text>
+<text x="816" y="161" fill="#646e80" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="end">cmd/infosentinel · internal/server · internal/scheduler</text>
+<text x="96" y="217" fill="#646e80" font-size="8" font-weight="600" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start" letter-spacing="1.12">L4</text>
+<text x="136" y="217" fill="#17202f" font-size="14" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">编排</text>
+<text x="264" y="217" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">订阅执行 · Agent 采集 · 推送 · 产物</text>
+<text x="816" y="217" fill="#646e80" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="end">internal/{runner, agent, pusher, artifact}</text>
+<text x="96" y="273" fill="#2456d6" font-size="8" font-weight="600" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start" letter-spacing="1.12">L3</text>
+<text x="136" y="273" fill="#17202f" font-size="14" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">模型与接口</text>
+<text x="264" y="273" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">业务配置模型 + 每表操作接口</text>
+<text x="816" y="273" fill="#646e80" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="end">internal/repository</text>
+<text x="96" y="329" fill="#646e80" font-size="8" font-weight="600" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start" letter-spacing="1.12">L2</text>
+<text x="136" y="329" fill="#17202f" font-size="14" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">数据实现</text>
+<text x="264" y="329" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">ent 实现 · 表结构 · 版本化迁移</text>
+<text x="816" y="329" fill="#646e80" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="end">internal/repository/{data, schema, migrate}</text>
+<text x="96" y="385" fill="#646e80" font-size="8" font-weight="600" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start" letter-spacing="1.12">L1</text>
+<text x="136" y="385" fill="#17202f" font-size="14" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">存储</text>
+<text x="264" y="385" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">SQLite 单文件数据库</text>
+<text x="816" y="385" fill="#646e80" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="end">.tests/data/infosentinel.db</text>
+</svg>

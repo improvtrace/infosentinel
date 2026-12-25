@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="880" height="688" viewBox="0 0 880 688" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="save-sequence-title save-sequence-desc" id="save-sequence-root">
+  <title id="save-sequence-title">保存一次配置:校验、落库与热生效</title>
+  <desc id="save-sequence-desc">界面发起写操作后,HTTP 接口先确认空闲,配置层在候选副本上校验并落库,随后 Apply 重新加载配置、重建执行器与调度器,界面收到已生效的响应。</desc>
+  <defs>
+      <style>#save-sequence-root { --color-paper:   #f4f6fa;
+      --color-ink:     #17202f;
+      --color-muted:   #55617a;
+      --color-accent:  #2456d6;
+      --font-sans:     'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-mono:     'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; }
+      #save-sequence-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #save-sequence-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#save-sequence-root .diagram-container { overflow-x: visible; }
+}</style>
+    <marker id="save-sequence-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#55617a"/></marker>
+    <marker id="save-sequence-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2456d6"/></marker>
+    <marker id="save-sequence-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1f4ec5"/></marker>
+    <marker id="save-sequence-arrow-soft" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#646e80"/></marker>
+  </defs>
+  <rect width="100%" height="100%" rx="8" fill="#f4f6fa"/>
+<line x1="96" y1="96" x2="96" y2="580" stroke="#17202f" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.22"/>
+<line x1="268" y1="96" x2="268" y2="580" stroke="#17202f" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.22"/>
+<line x1="440" y1="96" x2="440" y2="580" stroke="#17202f" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.22"/>
+<line x1="612" y1="96" x2="612" y2="580" stroke="#17202f" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.22"/>
+<line x1="784" y1="96" x2="784" y2="580" stroke="#17202f" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.22"/>
+<rect x="264" y="136" width="8" height="408" fill="#17202f" stroke="#55617a" stroke-width="0.8" fill-opacity="0.06"/>
+<rect x="436" y="236" width="8" height="132" fill="#17202f" stroke="#55617a" stroke-width="0.8" fill-opacity="0.06"/>
+<rect x="780" y="412" width="8" height="88" fill="#17202f" stroke="#55617a" stroke-width="0.8" fill-opacity="0.06"/>
+<path d="M 96 136 L 264 136" fill="none" stroke="#1f4ec5" stroke-width="1.2" marker-end="url(#save-sequence-arrow-link)"/>
+<path d="M 272 180 L 300 180 Q 308 180 308 188 L 308 192 Q 308 200 300 200 L 272 200" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#save-sequence-arrow)"/>
+<path d="M 272 236 L 436 236" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#save-sequence-arrow)"/>
+<path d="M 444 280 L 472 280 Q 480 280 480 288 L 480 292 Q 480 300 472 300 L 444 300" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#save-sequence-arrow)"/>
+<path d="M 444 324 L 612 324" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#save-sequence-arrow)"/>
+<path d="M 436 368 L 272 368" fill="none" stroke="#55617a" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#save-sequence-arrow)"/>
+<path d="M 272 412 L 780 412" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#save-sequence-arrow)"/>
+<path d="M 780 456 L 612 456" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#save-sequence-arrow)"/>
+<path d="M 780 500 L 272 500" fill="none" stroke="#55617a" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#save-sequence-arrow)"/>
+<path d="M 264 544 L 96 544" fill="none" stroke="#2456d6" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#save-sequence-arrow-accent)"/>
+<rect x="122" y="112" width="116" height="16" rx="2" fill="#f4f6fa"/>
+<text x="180" y="124" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">写操作(可带密钥)</text>
+<text x="316" y="193" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">检查空闲:忙则 409</text>
+<rect x="294" y="212" width="120" height="16" rx="2" fill="#f4f6fa"/>
+<text x="354" y="224" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">Finalize() 校验</text>
+<text x="488" y="293" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">密钥先加密入库</text>
+<rect x="476" y="300" width="104" height="16" rx="2" fill="#f4f6fa"/>
+<text x="528" y="312" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">落库(已持久化)</text>
+<rect x="328" y="344" width="52" height="16" rx="2" fill="#f4f6fa"/>
+<text x="354" y="356" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">已保存</text>
+<rect x="498" y="394" width="56" height="12" rx="2" fill="#f4f6fa"/>
+<text x="526" y="403" fill="#646e80" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.48">Apply()</text>
+<rect x="640" y="432" width="112" height="16" rx="2" fill="#f4f6fa"/>
+<text x="696" y="444" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">重新加载全部配置</text>
+<rect x="482" y="482" width="88" height="12" rx="2" fill="#f4f6fa"/>
+<text x="526" y="491" fill="#646e80" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.48">applied: true</text>
+<rect x="124" y="526" width="112" height="12" rx="2" fill="#f4f6fa"/>
+<text x="180" y="535" fill="#2456d6" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.48">200 {ok, applied}</text>
+<line x1="40" y1="612" x2="64" y2="612" stroke="#55617a" stroke-width="1.2"/>
+<text x="40" y="624" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">校验失败:400,不落库;</text>
+<text x="40" y="642" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">有订阅在执行:409,请稍后再试</text>
+<line x1="464" y1="612" x2="488" y2="612" stroke="#55617a" stroke-width="1.2"/>
+<text x="464" y="624" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">应用失败:200,applied:false,</text>
+<text x="464" y="642" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">并附 warning;已保存,不回滚</text>
+<rect x="40" y="40" width="112" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="40" y="40" width="112" height="56" rx="6" fill="#55617a" stroke="#646e80" stroke-width="1" fill-opacity="0.1"/>
+<text x="96" y="66" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">界面</text>
+<text x="96" y="83" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">frontend/src</text>
+<rect x="212" y="40" width="112" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="212" y="40" width="112" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="268" y="66" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">HTTP 接口</text>
+<text x="268" y="83" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">internal/server</text>
+<rect x="384" y="40" width="112" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="384" y="40" width="112" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="440" y="66" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">配置层</text>
+<text x="440" y="83" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">repo · data</text>
+<rect x="556" y="40" width="112" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="556" y="40" width="112" height="56" rx="6" fill="#17202f" stroke="#55617a" stroke-width="1" fill-opacity="0.05"/>
+<text x="612" y="66" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">SQLite</text>
+<text x="612" y="83" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">sqlite</text>
+<rect x="728" y="40" width="112" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="728" y="40" width="112" height="56" rx="6" fill="#2456d6" stroke="#2456d6" stroke-width="1" fill-opacity="0.08"/>
+<text x="784" y="66" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">热生效</text>
+<text x="784" y="83" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">Apply()</text>
+</svg>

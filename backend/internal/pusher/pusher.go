@@ -24,7 +24,8 @@ type Message struct {
 	Body         string // 报告正文(Markdown 或 HTML 片段,推送前统一渲染为完整 HTML 文档)
 }
 
-// Result 是一次推送的结果:描述文案与产物 DSN 列表(仅站内信模式非空)。
+// Result 是一次推送的结果:描述文案与产物 DSN 列表(写了产物的模式非空:
+// 站内信模式,以及关联了产物空间的邮件模式)。
 type Result struct {
 	// Detail 是结果描述(投递摘要/产物 DSN),用于测试反馈与日志。
 	Detail string
@@ -76,10 +77,31 @@ func (p *EmailPusher) Push(ctx context.Context, msg *Message) (*Result, error) {
 	case repository.MailerTypeInbox:
 		return p.writeArtifact(ctx, msg)
 	case repository.MailerTypeSMTP:
-		return p.sendSMTP(msg)
+		return p.sendWithArchive(ctx, msg, func() (*Result, error) { return p.sendSMTP(msg) })
 	default:
 		return nil, fmt.Errorf("未知 mailer.type: %q", p.Mode)
 	}
+}
+
+// sendWithArchive 发送邮件;订阅关联了产物空间时再落盘一份存档,
+// 让邮件模式与站内信模式一样留有可回看的副本。
+// 存档失败不影响已发出的邮件:原因写入 Detail,由调用方记入日志。
+func (p *EmailPusher) sendWithArchive(ctx context.Context, msg *Message, send func() (*Result, error)) (*Result, error) {
+	res, err := send()
+	if err != nil {
+		return nil, err
+	}
+	if p.Space == "" {
+		return res, nil
+	}
+	archive, err := p.writeArtifact(ctx, msg)
+	if err != nil {
+		res.Detail += fmt.Sprintf("(存档失败:%v)", err)
+		return res, nil
+	}
+	res.Artifacts = append(res.Artifacts, archive.Artifacts...)
+	res.Detail += ";" + archive.Detail
+	return res, nil
 }
 
 // sendSMTP 通过内置 SMTP 发件邮箱投递 HTML 邮件。
@@ -106,7 +128,6 @@ func (p *EmailPusher) sendSMTP(msg *Message) (*Result, error) {
 		return nil, fmt.Errorf("SMTP 发送失败(%s:%d): %w", p.Smtp.Host, port, err)
 	}
 	detail := fmt.Sprintf("email→%s 已通过 %s:%d 发送", p.To, p.Smtp.Host, port)
-	fmt.Printf("[pusher] %s\n", detail)
 	return &Result{Detail: detail}, nil
 }
 
@@ -154,7 +175,6 @@ func (p *EmailPusher) writeArtifact(ctx context.Context, msg *Message) (*Result,
 	}
 	dsn := artifact.DSN(p.Spaces.Type(p.Space), p.Space, bucket, name)
 	detail := fmt.Sprintf("email→%s 站内信:产物已写入 %s", p.To, dsn)
-	fmt.Printf("[pusher] %s\n", detail)
 	return &Result{Detail: detail, Artifacts: []string{dsn}}, nil
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 编译后端二进制(前端产物需先就绪:make frontend)
+# Build the backend binary (the frontend artifacts must exist first: make frontend)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
