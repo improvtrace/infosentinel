@@ -7,7 +7,7 @@ import type { ListResp, MutationResult, Topic } from '../../types'
 export default function Topics() {
   const [items, setItems] = useState<Topic[]>([])
   const [params, setParams] = useSearchParams()
-  const editing = params.get('edit') // undefined=列表, "new"=新建, name=编辑
+  const editing = params.get('edit') // undefined=list, "new"=create, name=edit
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
 

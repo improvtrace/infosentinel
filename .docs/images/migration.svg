@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="880" height="512" viewBox="0 0 880 512" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="migration-title migration-desc" id="migration-root">
+  <title id="migration-title">数据库迁移:从 schema 到 SQLite</title>
+  <desc id="migration-desc">开发期由 ent schema 生成 ORM 代码和版本化迁移文件,迁移目录内嵌进二进制;运行期每次启动由迁移执行器按序执行未应用的迁移并把版本写入 SQLite。</desc>
+  <defs>
+      <style>#migration-root { --color-paper:   #f4f6fa;
+      --color-ink:     #17202f;
+      --color-muted:   #55617a;
+      --color-accent:  #2456d6;
+      --font-sans:     'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-mono:     'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; }
+      #migration-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #migration-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#migration-root .diagram-container { overflow-x: visible; }
+}</style>
+    <marker id="migration-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#55617a"/></marker>
+    <marker id="migration-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2456d6"/></marker>
+    <marker id="migration-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1f4ec5"/></marker>
+    <marker id="migration-arrow-soft" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#646e80"/></marker>
+  </defs>
+  <rect width="100%" height="100%" rx="8" fill="#f4f6fa"/>
+<rect x="40" y="40" width="568" height="248" rx="8" fill="#17202f" stroke="#17202f" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.1"/>
+<rect x="56" y="32" width="156" height="16" rx="2" fill="#f4f6fa"/>
+<text x="134" y="44" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">开发期:改 schema 之后</text>
+<rect x="632" y="184" width="208" height="288" rx="8" fill="#17202f" stroke="#17202f" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.1"/>
+<rect x="648" y="176" width="180" height="16" rx="2" fill="#f4f6fa"/>
+<text x="738" y="188" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">运行期:每次启动或 migrate</text>
+<path d="M 216 152 L 300 152 Q 308 152 308 144 L 308 100 Q 308 92 316 92 L 424 92" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#migration-arrow)"/>
+<path d="M 216 176 L 300 176 Q 308 176 308 184 L 308 228 Q 308 236 316 236 L 424 236" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#migration-arrow)"/>
+<path d="M 504 120 L 504 208" fill="none" stroke="#55617a" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#migration-arrow)"/>
+<path d="M 584 236 L 656 236" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#migration-arrow)"/>
+<path d="M 736 264 L 736 304" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#migration-arrow)"/>
+<path d="M 736 360 L 736 400" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#migration-arrow)"/>
+<rect x="336" y="72" width="60" height="12" rx="2" fill="#f4f6fa"/>
+<text x="366" y="81" fill="#646e80" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.48">make gen</text>
+<rect x="310" y="216" width="112" height="12" rx="2" fill="#f4f6fa"/>
+<text x="366" y="225" fill="#646e80" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.48">make migrate-diff</text>
+<rect x="512" y="156" width="148" height="16" rx="2" fill="#f4f6fa"/>
+<text x="586" y="168" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">Diff 函数给出目标状态</text>
+<rect x="590" y="216" width="60" height="12" rx="2" fill="#f4f6fa"/>
+<text x="620" y="225" fill="#646e80" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.48">go:embed</text>
+<rect x="616" y="276" width="112" height="16" rx="2" fill="#f4f6fa"/>
+<text x="672" y="288" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">启动 / migrate</text>
+<rect x="604" y="372" width="124" height="16" rx="2" fill="#f4f6fa"/>
+<text x="666" y="384" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">按序执行并记录版本</text>
+<line x1="40" y1="318" x2="64" y2="318" stroke="#55617a" stroke-width="1.2"/>
+<text x="40" y="330" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">新增表或字段:改 schema → make gen → make migrate-diff NAME=xxx,启动时自动执行;</text>
+<text x="40" y="348" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">已发布的迁移文件与 atlas.sum 不可修改;手工补数据迁移后用 -hash 重算校验和。</text>
+<rect x="56" y="136" width="160" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="56" y="136" width="160" height="56" rx="6" fill="#55617a" stroke="#646e80" stroke-width="1" fill-opacity="0.1"/>
+<text x="136" y="162" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">ent schema</text>
+<text x="136" y="179" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">repository/schema</text>
+<rect x="424" y="64" width="160" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="424" y="64" width="160" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="504" y="90" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">ent 生成代码</text>
+<text x="504" y="107" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">data/ent</text>
+<rect x="424" y="208" width="160" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="424" y="208" width="160" height="56" rx="6" fill="#2456d6" stroke="#2456d6" stroke-width="1" fill-opacity="0.08"/>
+<text x="504" y="234" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">迁移目录</text>
+<text x="504" y="251" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">migrations/*.sql</text>
+<rect x="656" y="208" width="160" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="656" y="208" width="160" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="736" y="234" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">二进制</text>
+<text x="736" y="251" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">infosentinel</text>
+<rect x="656" y="304" width="160" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="656" y="304" width="160" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="736" y="330" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">迁移执行器</text>
+<text x="736" y="347" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">migrate.Run · Atlas</text>
+<rect x="656" y="400" width="160" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="656" y="400" width="160" height="56" rx="6" fill="#17202f" stroke="#55617a" stroke-width="1" fill-opacity="0.05"/>
+<text x="736" y="426" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">SQLite</text>
+<text x="736" y="443" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">atlas_schema_revisions</text>
+</svg>

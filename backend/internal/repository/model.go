@@ -1,15 +1,19 @@
 // model.go 是数据库业务配置的模型层:类型定义、校验与查找辅助。
 //
-// 业务配置(topics/targets/subscriptions/llm/mailer/server/storage)全部存于 SQLite,
+// 业务配置(topics/targets/subscriptions/llm/mailer/server/storage/search/runtime)全部存于 SQLite,
 // 本文件提供运行时结构与校验;内置默认值由 repository/migrate 在迁移时初始化。
-// 采集信息源没有全局配置:五个内置工具常驻,源地址等由主题提示词描述。
+// 采集信息源没有全局配置:五个内置工具常驻,源地址等由主题提示词描述;
+// 搜索服务是采集基础设施(可配置的提供方),不是信息源。
 package repository
 
 import (
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/robfig/cron/v3"
 
+	"github.com/tomasgdl/infosentinel/backend/pkg/search"
 	"github.com/tomasgdl/infosentinel/backend/pkg/storage"
 )
 
@@ -35,12 +39,19 @@ type Config struct {
 
 	// Storage 是产物空间全局配置:可同时配置多个空间(本地磁盘/SFTP/FTP),订阅按名引用。
 	Storage StorageConfig `json:"storage"`
+
+	// Search 是网页搜索服务配置(采集基础设施,不是信息源):提供方按顺序回退。
+	Search SearchConfig `json:"search"`
+
+	// Runtime 是运行参数(调度时区等)。
+	Runtime RuntimeConfig `json:"runtime"`
 }
 
 // Finalize 做完整校验(供从数据库组装的配置使用);先归一化历史遗留值。
 func (c *Config) Finalize() error {
 	c.Mailer.normalizeLegacy() // 旧库中的 dryrun 映射为站内信
 	c.Storage.finalize()       // 缺省补 local 与默认分桶参数(兼容无 storage 段的旧库)
+	c.Search.finalize()        // 缺省补默认搜索提供方(兼容无 search 段的旧库)
 	return c.Validate()
 }
 
@@ -110,7 +121,17 @@ type LLMConfig struct {
 	TimeoutSec int `json:"timeout_sec"`
 	// MaxStep 是 agent 循环的最大步数(防止失控)。
 	MaxStep int `json:"max_step"`
+	// Thinking 是思考模式:enabled / disabled;空表示不下发该参数,由服务端默认决定。
+	Thinking string `json:"thinking,omitempty"`
+	// ReasoningEffort 是思考模式的投入程度:low / high / max;空表示不下发。
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
+
+// 思考模式取值(对应 OpenAI 兼容协议的 thinking.type)。
+const (
+	ThinkingEnabled  = "enabled"
+	ThinkingDisabled = "disabled"
+)
 
 // 发送器投递类型:站内信(报告写入产物空间,界面在线查看)或 SMTP 真实发送邮件。
 const (
@@ -308,6 +329,77 @@ func (s *StorageSpace) Validate() error {
 	return nil
 }
 
+// 搜索服务提供方类型与内置默认地址:取值定义在 pkg/search,这里是配置层的引用名。
+const (
+	SearchProviderDeepSeek = search.TypeDeepSeek
+	DefaultSearchBaseURL   = search.DefaultDeepSeekBaseURL
+)
+
+// SearchProviderConfig 是一个搜索服务提供方。
+type SearchProviderConfig struct {
+	// Type 是提供方类型,当前仅支持 deepseek。
+	Type string `json:"type"`
+	// BaseURL 是提供方 API 根地址。
+	BaseURL string `json:"base_url"`
+}
+
+// SearchConfig 是网页搜索服务配置:提供方按顺序回退(前一个出错时尝试下一个)。
+type SearchConfig struct {
+	// Providers 是提供方列表,顺序即回退顺序。
+	Providers []SearchProviderConfig `json:"providers"`
+}
+
+// finalize 补齐搜索服务配置:未配置任何提供方时回填内置默认(一个 DeepSeek 提供方)。
+func (s *SearchConfig) finalize() {
+	if len(s.Providers) == 0 {
+		s.Providers = []SearchProviderConfig{{
+			Type:    SearchProviderDeepSeek,
+			BaseURL: DefaultSearchBaseURL,
+		}}
+	}
+}
+
+// Validate 校验搜索服务配置。
+func (s *SearchConfig) Validate() error {
+	if len(s.Providers) == 0 {
+		return fmt.Errorf("search.providers 不能为空:请至少配置一个搜索服务提供方")
+	}
+	for i, p := range s.Providers {
+		if err := p.Validate(); err != nil {
+			return fmt.Errorf("search.providers[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
+// Validate 校验单个搜索服务提供方。
+func (p SearchProviderConfig) Validate() error {
+	if !search.ValidType(p.Type) {
+		return fmt.Errorf("type 仅支持 %s,当前为 %q", SearchProviderDeepSeek, p.Type)
+	}
+	if !strings.Contains(p.BaseURL, "://") {
+		return fmt.Errorf("base_url 必须是完整的 API 根地址(含协议),当前为 %q", p.BaseURL)
+	}
+	return nil
+}
+
+// RuntimeConfig 是运行参数。
+type RuntimeConfig struct {
+	// Timezone 是定时调度使用的时区(IANA 名称,如 Asia/Shanghai);空表示系统本地时区。
+	Timezone string `json:"timezone,omitempty"`
+}
+
+// Validate 校验运行参数。
+func (r RuntimeConfig) Validate() error {
+	if r.Timezone == "" {
+		return nil
+	}
+	if _, err := time.LoadLocation(r.Timezone); err != nil {
+		return fmt.Errorf("runtime.timezone 不是合法的时区名称 %q: %v", r.Timezone, err)
+	}
+	return nil
+}
+
 // Validate 检查配置合法性,返回发现的第一个问题。
 // 数据库内容由 migrate 内置种子与 Web 界面维护,这里只校验不填充默认值。
 func (c *Config) Validate() error {
@@ -408,12 +500,36 @@ func (c *Config) Validate() error {
 	if c.LLM.MaxStep <= 0 {
 		return fmt.Errorf("llm.max_step 必须大于 0")
 	}
+	if err := c.LLM.ValidateThinking(); err != nil {
+		return err
+	}
 
 	if err := c.Mailer.Validate(); err != nil {
 		return err
 	}
 	if err := c.Storage.Validate(); err != nil {
 		return err
+	}
+	if err := c.Search.Validate(); err != nil {
+		return err
+	}
+	return c.Runtime.Validate()
+}
+
+// ValidateThinking 校验思考模式配置:取值必须是协议认可的枚举;effort 只在开启思考时有意义。
+func (l LLMConfig) ValidateThinking() error {
+	switch l.Thinking {
+	case "", ThinkingEnabled, ThinkingDisabled:
+	default:
+		return fmt.Errorf("llm.thinking 仅支持 %s / %s,当前为 %q", ThinkingEnabled, ThinkingDisabled, l.Thinking)
+	}
+	switch l.ReasoningEffort {
+	case "", "low", "high", "max":
+	default:
+		return fmt.Errorf("llm.reasoning_effort 仅支持 low / high / max,当前为 %q", l.ReasoningEffort)
+	}
+	if l.ReasoningEffort != "" && l.Thinking != ThinkingEnabled {
+		return fmt.Errorf("llm.reasoning_effort 只在 llm.thinking 为 %s 时生效", ThinkingEnabled)
 	}
 	return nil
 }

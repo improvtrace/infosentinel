@@ -4,9 +4,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloudwego/eino/schema"
@@ -23,6 +26,8 @@ import (
 	"github.com/tomasgdl/infosentinel/backend/internal/runner"
 	"github.com/tomasgdl/infosentinel/backend/internal/scheduler"
 	"github.com/tomasgdl/infosentinel/backend/internal/server"
+	"github.com/tomasgdl/infosentinel/backend/pkg/crypto"
+	"github.com/tomasgdl/infosentinel/backend/pkg/search"
 )
 
 // cliProviderSet 是 CLI 子命令的 wire ProviderSet。
@@ -64,6 +69,19 @@ func newApp(
 		"schema", d.MigrationResult().To,
 	)
 
+	// 启动即校验主密钥:库里有加密数据却缺主密钥时直接失败。
+	// 否则服务照常启动,直到第一次执行任务才报"解密失败"。
+	if err := checkMasterKey(context.Background(), repo); err != nil {
+		return nil, nil, err
+	}
+	// 上次退出时在跑的任务不会自己收尾:把残留的运行记录标记为失败
+	n, err := repo.FailStaleRuns(context.Background(), staleRunReason)
+	if err != nil {
+		lg.Warnw("stale run records cleanup failed", "error", err)
+	} else if n > 0 {
+		lg.Infow("stale run records marked failed", "count", n)
+	}
+
 	// buildArtifacts 按配置构建产物空间集合(逐空间;热重载时随配置重建)。
 	buildArtifacts := func(c *repository.Config) (*artifact.Spaces, error) {
 		spaces := artifact.NewSpaces()
@@ -89,12 +107,49 @@ func newApp(
 	}
 
 	var (
-		mu      sync.Mutex
-		curCfg  = cfg
-		curArts = arts
-		curRun  = runner.New(cfg, secrets, arts, boot.StateDir, lg)
-		sched   *scheduler.Scheduler
+		mu         sync.Mutex
+		curCfg     = cfg
+		curArts    = arts
+		curRun     = runner.New(cfg, secrets, arts, boot.StateDir, lg)
+		sched      *scheduler.Scheduler
+		runCtx     context.Context
+		cancelRuns context.CancelFunc
+		// manualRuns 登记手动触发的在跑任务:运行 context 挂在应用生命周期上,
+		// 停机时取消并等待收尾,而不是随进程退出静默丢失(调度触发的任务由调度器负责)
+		manualRuns sync.WaitGroup
+		// lastPreflight 是最近一轮预检的报告,通过界面接口暴露
+		lastPreflight atomic.Pointer[runner.PreflightReport]
+		// preflightSeq 是预检轮次:报告只保留最新一轮的结果
+		preflightSeq atomic.Int64
 	)
+	runCtx, cancelRuns = context.WithCancel(context.Background())
+
+	// runPreflight 在后台对给定执行器做一轮预检并更新报告,不阻塞调用方:
+	// 启动时执行一次,配置重载后再执行,报告反映的始终是当前配置。
+	// 执行器指针由调用方传入:热重载会改写 curRun,goroutine 里不能直接读它
+	runPreflight := func(rn *runner.Runner) {
+		seq := preflightSeq.Add(1)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), preflightTimeout)
+			defer cancel()
+			report := rn.Preflight(ctx)
+			// 较早开始的一轮可能较晚结束,不能覆盖更新一轮的结果
+			if seq == preflightSeq.Load() {
+				lastPreflight.Store(report)
+			}
+			for _, c := range report.Checks {
+				switch {
+				case c.OK:
+					lg.Infow("preflight check", "check", c.Name, "result", "ok", "duration", c.Duration)
+				case c.Skipped:
+					lg.Infow("preflight check", "check", c.Name, "result", "skipped", "reason", c.Message)
+				default:
+					lg.Warnw("preflight check", "check", c.Name, "result", "failed", "error", c.Message)
+				}
+			}
+		}()
+	}
+	runPreflight(curRun)
 
 	logNexts := func(nexts []scheduler.NextRun) {
 		for _, nr := range nexts {
@@ -107,7 +162,11 @@ func newApp(
 	}
 
 	startScheduler := func(c *repository.Config, rn *runner.Runner) (*scheduler.Scheduler, []scheduler.NextRun, error) {
-		s := scheduler.New().WithLogger(lg)
+		s, err := scheduler.New(c.Runtime.Timezone)
+		if err != nil {
+			return nil, nil, err
+		}
+		s.WithLogger(lg)
 		jobs := make([]scheduler.Job, 0, len(c.Subscriptions))
 		for _, sub := range c.Subscriptions {
 			jobs = append(jobs, scheduler.Job{
@@ -126,6 +185,22 @@ func newApp(
 	stopScheduler := func() {
 		if sched != nil {
 			<-sched.Stop().Done()
+		}
+	}
+
+	// stopManualRuns 取消手动触发的在跑任务并等待收尾(运行记录以"已取消"落库)。
+	// 等待有上限:停机超时到了进程就会退出,这里只保证不早于调度器停止
+	stopManualRuns := func() {
+		cancelRuns()
+		done := make(chan struct{})
+		go func() {
+			manualRuns.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(manualRunStopTimeout):
+			lg.Warnw("manual run did not stop in time", "timeout", manualRunStopTimeout.String())
 		}
 	}
 
@@ -158,6 +233,40 @@ func newApp(
 			return sched.NextRuns()
 		},
 		Artifacts: func() *artifact.Spaces { mu.Lock(); defer mu.Unlock(); return curArts },
+		CheckIdle: func() error {
+			mu.Lock()
+			defer mu.Unlock()
+			if curRun != nil && curRun.AnyRunning() {
+				return errSubscriptionsBusy()
+			}
+			return nil
+		},
+		Preflight: func() *runner.PreflightReport { return lastPreflight.Load() },
+		TestSearch: func(ctx context.Context, scfg repository.SearchConfig, secret string) (string, error) {
+			mu.Lock()
+			c := curCfg
+			mu.Unlock()
+			// 表单值不落库:用临时配置构建搜索链,表单密钥用于第一个提供方
+			probe := *c
+			probe.Search = scfg
+			dep := runner.SearchDeps{Cfg: &probe, Secrets: secrets, SecretOverride: strings.TrimSpace(secret)}
+			chain, err := runner.BuildSearchChain(ctx, dep)
+			if err != nil {
+				return "", err
+			}
+			if chain.Len() == 0 {
+				return "", fmt.Errorf("搜索服务不可用:请检查提供方地址与密钥")
+			}
+			ctx, cancel := context.WithTimeout(ctx, searchTestTimeout)
+			defer cancel()
+			start := time.Now()
+			results, err := chain.Search(ctx, search.Query{Text: "InfoSentinel 连通性测试", Count: 3})
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("搜索连通正常,返回 %d 条结果,耗时 %s",
+				len(results), time.Since(start).Round(time.Millisecond)), nil
+		},
 		IsRunning: func(name string) bool { mu.Lock(); defer mu.Unlock(); return curRun.IsRunning(name) },
 		Trigger: func(name string) error {
 			mu.Lock()
@@ -171,8 +280,10 @@ func newApp(
 				return errSubscriptionRunning(name)
 			}
 			// 后台执行:立即返回,进度通过运行记录与订阅页查看
+			manualRuns.Add(1)
 			go func() {
-				if err := rn.RecordedJob(*sub, repo, repository.RunTriggerManual)(context.Background()); err != nil {
+				defer manualRuns.Done()
+				if err := rn.RecordedJob(*sub, repo, repository.RunTriggerManual)(runCtx); err != nil {
 					lg.Warnw("subscription run failed", "subscription", name, "trigger", "manual", "error", err)
 				}
 			}()
@@ -186,7 +297,13 @@ func newApp(
 			if t == nil {
 				return errTargetNotFound(name)
 			}
-			pass, _ := secrets.SMTPPassword(context.Background())
+			pass, err := secrets.SMTPPassword(context.Background())
+			if errors.Is(err, config.ErrNotConfigured) && c.Mailer.Type != repository.MailerTypeSMTP {
+				err = nil // 站内信模式不需要授权码
+			}
+			if err != nil {
+				return fmt.Errorf("解析 SMTP 授权码: %w", err)
+			}
 			p, err := pusher.New(t, &c.Mailer, pass, arts, testSpaceName(arts))
 			if err != nil {
 				return err
@@ -266,6 +383,13 @@ func newApp(
 			return res.Detail, nil
 		},
 		Apply: func() error {
+			mu.Lock()
+			busy := curRun.AnyRunning()
+			mu.Unlock()
+			// 有订阅在执行时不重载:重载会换掉执行器,在跑的任务对新执行器不可见
+			if busy {
+				return errSubscriptionsBusy()
+			}
 			c, err := repo.LoadConfig(context.Background())
 			if err != nil {
 				return err
@@ -285,11 +409,20 @@ func newApp(
 			if err != nil {
 				return err
 			}
+			// 构建期间可能有任务开始:替换前再确认一次
 			mu.Lock()
-			curCfg, curRun, curArts, sched = c, rn, arts, newS
+			busy = curRun.AnyRunning()
+			if !busy {
+				curCfg, curRun, curArts, sched = c, rn, arts, newS
+			}
 			mu.Unlock()
+			if busy {
+				<-newS.Stop().Done()
+				return errSubscriptionsBusy()
+			}
 			lg.Infow("config reloaded, scheduler rebuilt", "subscriptions", len(c.Subscriptions))
 			logNexts(nx)
+			runPreflight(rn)
 			return nil
 		},
 		Repo: repo,
@@ -302,6 +435,7 @@ func newApp(
 		kratos.Logger(lg.Logger()),
 		kratos.AfterStop(func(context.Context) error {
 			stopScheduler()
+			stopManualRuns()
 			lg.Infow("server stopped")
 			return nil
 		}),
@@ -315,4 +449,30 @@ func newApp(
 	}
 
 	return kratos.New(opts...), func() {}, nil
+}
+
+// 启动与停机相关的常量。
+const (
+	// staleRunReason 写入被清理的残留运行记录。
+	staleRunReason = "服务重启,运行中断"
+	// preflightTimeout 限制启动预检的总时长(在后台执行,不阻塞启动)。
+	preflightTimeout = 30 * time.Second
+	// manualRunStopTimeout 是停机时等待手动触发任务收尾的上限。
+	manualRunStopTimeout = 20 * time.Second
+	// searchTestTimeout 是设置页搜索连通性测试的单次上限。
+	searchTestTimeout = 15 * time.Second
+)
+
+// checkMasterKey 在库中存在加密数据时要求主密钥已设置。
+// 只看名称清单,不解密:没有主密钥时解密必然失败,无法据此区分"未录入"和"密钥不对"。
+func checkMasterKey(ctx context.Context, repo repository.SecretRepository) error {
+	names, err := repo.ListSecrets(ctx)
+	if err != nil {
+		return fmt.Errorf("读取敏感数据清单: %w", err)
+	}
+	if len(names) == 0 || os.Getenv(crypto.EnvKey) != "" {
+		return nil
+	}
+	return fmt.Errorf("数据库中有 %d 项加密数据,但未设置环境变量 %s:请设置后重启(须与加密时使用的主密钥一致)",
+		len(names), crypto.EnvKey)
 }

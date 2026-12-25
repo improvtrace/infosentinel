@@ -1,4 +1,4 @@
-// REST 客户端:统一错误处理(后端错误返回 {"error": "..."} 状态码 >= 400)。
+// REST client: unified error handling (backend errors return {"error": "..."} with a status code >= 400).
 
 export class ApiError extends Error {
   status: number
@@ -42,7 +42,7 @@ export function del<T>(path: string): Promise<T> {
   return request<T>(path, { method: 'DELETE' })
 }
 
-/** 展示变更结果:applied=false 时提示 warning。 */
+/** Presents a mutation result: surfaces the warning when applied=false. */
 export function mutationMessage(r: {
   ok?: boolean
   applied?: boolean

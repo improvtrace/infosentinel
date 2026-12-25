@@ -3,6 +3,7 @@ package pusher
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -98,6 +99,88 @@ func TestEmailPusherInbox(t *testing.T) {
 			t.Errorf("产物 HTML 缺少 %q", want)
 		}
 	}
+}
+
+// TestEmailPusherSMTPArchive 验证邮件模式的存档:订阅关联了产物空间时,
+// 发信之外再落盘一份;存档失败不影响已发出的邮件。
+const sentDetail = "email→a@b.c 已发送"
+
+// sendOK 模拟一次成功的发信。每次返回新的结果:存档逻辑会原地追加描述,不能复用同一个对象。
+var sendOK = func() (*Result, error) { return &Result{Detail: sentDetail}, nil }
+
+// newSMTPPusher 返回关联指定产物空间的邮件模式推送器(直接构造,便于测试内部流程)。
+func newSMTPPusher(t *testing.T, space string) (*EmailPusher, *artifact.Spaces) {
+	t.Helper()
+	arts := newTestArtifacts(t)
+	return &EmailPusher{
+		To:     "a@b.c",
+		Mode:   repository.MailerTypeSMTP,
+		Spaces: arts,
+		Space:  space,
+	}, arts
+}
+
+func TestEmailPusherSMTPArchive(t *testing.T) {
+	msg := &Message{Subscription: "日报", Subject: "标题", Body: "<p>正文</p>"}
+
+	t.Run("未关联产物空间只发信", func(t *testing.T) {
+		p, _ := newSMTPPusher(t, "")
+		res, err := p.sendWithArchive(t.Context(), msg, sendOK)
+		if err != nil {
+			t.Fatalf("不应报错: %v", err)
+		}
+		if len(res.Artifacts) != 0 {
+			t.Errorf("未关联空间不应产生产物,得到 %v", res.Artifacts)
+		}
+	})
+
+	t.Run("关联产物空间时同时落盘", func(t *testing.T) {
+		p, arts := newSMTPPusher(t, "默认空间")
+		res, err := p.sendWithArchive(t.Context(), msg, sendOK)
+		if err != nil {
+			t.Fatalf("不应报错: %v", err)
+		}
+		if len(res.Artifacts) != 1 {
+			t.Fatalf("应产生 1 条产物 DSN,得到 %v", res.Artifacts)
+		}
+		files, err := arts.List(t.Context())
+		if err != nil {
+			t.Fatalf("List: %v", err)
+		}
+		if len(files) != 1 || !strings.HasPrefix(files[0].Name, "日报-") {
+			t.Errorf("存档文件应以订阅名开头命名,得到 %+v", files)
+		}
+		if !strings.HasPrefix(res.Detail, sentDetail+";") {
+			t.Errorf("描述应同时包含发信与存档两部分,得到 %q", res.Detail)
+		}
+	})
+
+	t.Run("存档失败不影响已发出的邮件", func(t *testing.T) {
+		p, _ := newSMTPPusher(t, "ghost")
+		res, err := p.sendWithArchive(t.Context(), msg, sendOK)
+		if err != nil {
+			t.Fatalf("邮件已发出,不应因存档失败而报错: %v", err)
+		}
+		if !strings.Contains(res.Detail, "存档失败") || len(res.Artifacts) != 0 {
+			t.Errorf("应记录存档失败原因,得到 %+v", res)
+		}
+	})
+
+	t.Run("发信失败时不存档", func(t *testing.T) {
+		p, arts := newSMTPPusher(t, "默认空间")
+		sendErr := errors.New("SMTP 发送失败")
+		sendFail := func() (*Result, error) { return nil, sendErr }
+		if _, err := p.sendWithArchive(t.Context(), msg, sendFail); !errors.Is(err, sendErr) {
+			t.Errorf("发信错误应原样返回,得到 %v", err)
+		}
+		files, err := arts.List(t.Context())
+		if err != nil {
+			t.Fatalf("List: %v", err)
+		}
+		if len(files) != 0 {
+			t.Errorf("发信失败不应留下存档,得到 %+v", files)
+		}
+	})
 }
 
 func TestEmailPusherInboxRequiresSpace(t *testing.T) {

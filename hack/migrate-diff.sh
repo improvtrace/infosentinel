@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# 生成 ent 版本化迁移文件:schema 变更后,追加 <UTC时间戳>_<NAME>.sql 到迁移目录
-# 并更新 atlas.sum。实现位于 backend/cmd/migrate-diff(内存库重放,不触碰真实数据库)。
+# Generate an ent versioned migration file: after a schema change, append <UTC timestamp>_<NAME>.sql to the migration directory
+# and update atlas.sum. The implementation lives in backend/cmd/migrate-diff (replayed on an in-memory database, never touching a real one).
 #
-# 用法:hack/migrate-diff.sh add_tags   (经 make migrate-diff NAME=add_tags 调用)
+# Usage: hack/migrate-diff.sh add_tags   (invoked through make migrate-diff NAME=add_tags)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

@@ -2,12 +2,133 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cloudwego/eino/schema"
+
 	"github.com/tomasgdl/infosentinel/backend/internal/repository"
 )
+
+// chatCompletionBody is the minimal successful response of an OpenAI-compatible chat completion API.
+const chatCompletionBody = `{"id":"chatcmpl-1","object":"chat.completion","created":1700000000,"model":"m",` +
+	`"choices":[{"index":0,"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}],` +
+	`"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}`
+
+func TestThinkingFields(t *testing.T) {
+	cases := []struct {
+		name string
+		llm  repository.LLMConfig
+		want map[string]any
+	}{
+		{
+			name: "nothing sent when not configured",
+			llm:  repository.LLMConfig{},
+			want: nil,
+		},
+		{
+			name: "explicitly disabled",
+			llm:  repository.LLMConfig{Thinking: repository.ThinkingDisabled},
+			want: map[string]any{"thinking": map[string]any{"type": "disabled"}},
+		},
+		{
+			name: "enabled with reasoning effort",
+			llm:  repository.LLMConfig{Thinking: repository.ThinkingEnabled, ReasoningEffort: "high"},
+			want: map[string]any{"thinking": map[string]any{"type": "enabled"}, "reasoning_effort": "high"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := thinkingFields(tc.llm)
+			gotJSON, err := json.Marshal(got)
+			if err != nil {
+				t.Fatalf("marshal result: %v", err)
+			}
+			wantJSON, err := json.Marshal(tc.want)
+			if err != nil {
+				t.Fatalf("marshal expected value: %v", err)
+			}
+			if string(gotJSON) != string(wantJSON) {
+				t.Errorf("thinkingFields() = %s, want %s", gotJSON, wantJSON)
+			}
+		})
+	}
+}
+
+// TestNewChatModelSendsThinking verifies that the thinking mode config really lands in the request body:
+// services differ in how tolerant they are of unknown parameters, so these two fields should only
+// appear when they are configured explicitly.
+func TestNewChatModelSendsThinking(t *testing.T) {
+	cases := []struct {
+		name        string
+		llm         repository.LLMConfig
+		wantBodySub string
+		notWant     []string
+	}{
+		{
+			name:        "explicit config present in request body",
+			llm:         repository.LLMConfig{Thinking: repository.ThinkingEnabled, ReasoningEffort: "low"},
+			wantBodySub: `"thinking":{"type":"enabled"}`,
+			notWant:     nil,
+		},
+		{
+			name:    "not configured, absent from request body",
+			llm:     repository.LLMConfig{},
+			notWant: []string{"thinking", "reasoning_effort"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+				// The goroutine serving the request is not the goroutine that asserts, so the request body
+				// is passed over a channel
+				bodies := make(chan []byte, 1)
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					raw, err := io.ReadAll(r.Body)
+					if err != nil {
+						t.Errorf("read request body: %v", err)
+					}
+					bodies <- raw
+					w.Header().Set("Content-Type", "application/json")
+					if _, err := io.WriteString(w, chatCompletionBody); err != nil {
+						t.Errorf("write response: %v", err)
+					}
+				}))
+			defer srv.Close()
+
+			cfg := &repository.Config{LLM: tc.llm}
+			cfg.LLM.BaseURL, cfg.LLM.Model, cfg.LLM.TimeoutSec = srv.URL, "test-model", 10
+			cm, err := NewChatModel(t.Context(), cfg, "k")
+			if err != nil {
+				t.Fatalf("NewChatModel: %v", err)
+			}
+			msgs := []*schema.Message{{Role: schema.User, Content: "hi"}}
+			if _, err := cm.Generate(t.Context(), msgs); err != nil {
+				t.Fatalf("Generate: %v", err)
+			}
+
+			body := <-bodies
+			if len(body) == 0 {
+				t.Fatal("test server received no request")
+			}
+			if tc.wantBodySub != "" && !strings.Contains(string(body), tc.wantBodySub) {
+				t.Errorf("request body %s does not contain %s", body, tc.wantBodySub)
+			}
+			if tc.llm.ReasoningEffort != "" && !strings.Contains(string(body), `"reasoning_effort":"low"`) {
+				t.Errorf("request body %s does not contain reasoning_effort", body)
+			}
+			for _, unwanted := range tc.notWant {
+				if strings.Contains(string(body), unwanted) {
+					t.Errorf("request body %s should not contain %q", body, unwanted)
+				}
+			}
+		})
+	}
+}
 
 func TestSplitSubjectBody(t *testing.T) {
 	cases := []struct {
@@ -17,25 +138,25 @@ func TestSplitSubjectBody(t *testing.T) {
 		body    string
 	}{
 		{
-			name:    "标准输出",
-			in:      "今日 AI 三件事\n\n## 模型\n- GPT-5 发布 [链接](https://x.com)",
-			subject: "今日 AI 三件事",
-			body:    "## 模型\n- GPT-5 发布 [链接](https://x.com)",
+			name:    "standard output",
+			in:      "Three AI things today\n\n## Models\n- GPT-5 released [link](https://x.com)",
+			subject: "Three AI things today",
+			body:    "## Models\n- GPT-5 released [link](https://x.com)",
 		},
 		{
-			name:    "标题带井号",
-			in:      "# 今日看点\n正文",
-			subject: "今日看点",
-			body:    "正文",
+			name:    "title with leading hash",
+			in:      "# Today's highlights\nBody",
+			subject: "Today's highlights",
+			body:    "Body",
 		},
 		{
-			name:    "只有标题",
-			in:      "只有标题",
-			subject: "只有标题",
+			name:    "title only",
+			in:      "Title only",
+			subject: "Title only",
 			body:    "",
 		},
 		{
-			name:    "空输出",
+			name:    "empty output",
 			in:      "",
 			subject: "今日资讯",
 			body:    "本轮未产出内容。",
@@ -45,10 +166,10 @@ func TestSplitSubjectBody(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, b := splitSubjectBody(tc.in)
 			if s != tc.subject {
-				t.Errorf("subject = %q,期望 %q", s, tc.subject)
+				t.Errorf("subject = %q, want %q", s, tc.subject)
 			}
 			if b != tc.body {
-				t.Errorf("body = %q,期望 %q", b, tc.body)
+				t.Errorf("body = %q, want %q", b, tc.body)
 			}
 		})
 	}
@@ -57,24 +178,28 @@ func TestSplitSubjectBody(t *testing.T) {
 func TestSystemPrompt(t *testing.T) {
 	topic := repository.Topic{
 		Name:   "ai-agent",
-		Prompt: "关注 AI Agent 框架动态,忽略营销软文。",
+		Prompt: "Follow AI Agent framework news; ignore marketing fluff.",
 	}
-	got := systemPrompt(&Group{Name: topic.Name, Topics: []repository.Topic{topic}}, time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC))
+	got := systemPrompt(&Group{Name: topic.Name, Topics: []repository.Topic{topic}})
 
 	for _, want := range []string{
 		"个人信息情报员",
 		"ai-agent",
-		"关注 AI Agent 框架动态,忽略营销软文。", // 主题 prompt 原文注入
+		"Follow AI Agent framework news; ignore marketing fluff.", // topic prompt injected verbatim
 		"fetch_rss",
 		"fetch_webpage",
 		"工作方法",
-		"链接必须原样取自工具返回结果", // 链接真实性约束
+		"链接必须原样取自工具返回结果",        // link authenticity constraint
+		"工具返回 error 表示该渠道本轮不可用", // 渠道失败时的处置规则
 		"输出格式",
-		"2026-11-03",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("系统提示词缺少 %q", want)
 		}
+	}
+	// 日期放在启动消息里:系统提示词在各轮之间保持稳定,才能命中前缀缓存
+	if today := time.Now().Format("2006-01-02"); strings.Contains(got, today) {
+		t.Errorf("系统提示词不应包含日期 %q", today)
 	}
 	// 单主题组不出现多主题组专用段落
 	for _, unwanted := range []string{"本组共同意图", "### 主题:"} {
@@ -89,8 +214,7 @@ func TestSystemPromptGroup(t *testing.T) {
 		{Name: "world-situation", Prompt: "关注全球局势与金融。"},
 		{Name: "policy", Prompt: "关注各国政策变更与解读。"},
 	}
-	got := systemPrompt(&Group{Name: "世界与政策", Goal: "全球动态与政策联动观察", Topics: topics},
-		time.Date(2026, 11, 11, 8, 0, 0, 0, time.UTC))
+	got := systemPrompt(&Group{Name: "世界与政策", Goal: "全球动态与政策联动观察", Topics: topics})
 
 	for _, want := range []string{
 		"本组共同意图",                 // 多主题组的组意图段
@@ -116,6 +240,10 @@ func TestKickoffMessage(t *testing.T) {
 	}, now)
 	if !strings.Contains(single, "开始执行主题「ai-agent」") || strings.Contains(single, "覆盖主题") {
 		t.Errorf("单主题组启动消息口径不符: %q", single)
+	}
+	// 当前日期由启动消息提供(系统提示词保持稳定)
+	if !strings.Contains(single, "2026-11-11") {
+		t.Errorf("启动消息应包含当前日期: %q", single)
 	}
 
 	multi := kickoffMessage(&Group{

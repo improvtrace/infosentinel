@@ -5,7 +5,7 @@ import { ftime, dur, triggerLabel, parseDsn } from '../fmt'
 import { Empty, PageHead, Section, StatusBadge, TableWrap } from '../components/ui'
 import type { ListResp, RunRecord } from '../types'
 
-// ArtifactLinks 把运行记录的产物 DSN 渲染为可跳转链接(截断展示,完整路径见 title)。
+// ArtifactLinks renders a run record's artifact DSNs as clickable links (shown truncated, full path in the title attribute).
 function ArtifactLinks({ dsnList }: { dsnList: string[] }) {
   if (!dsnList || dsnList.length === 0) return <span className="text-ghost">—</span>
   return (

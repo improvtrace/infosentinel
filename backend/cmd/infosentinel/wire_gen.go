@@ -15,7 +15,7 @@ import (
 
 // Injectors from wire.go:
 
-// initApp 构造 serve 常驻应用。
+// initApp builds the long-running serve application.
 func initApp(cfgPath string) (*kratos.App, func(), error) {
 	bootstrap, err := config.NewBootstrap(cfgPath)
 	if err != nil {
@@ -51,7 +51,7 @@ func initApp(cfgPath string) (*kratos.App, func(), error) {
 	}, nil
 }
 
-// initCLI 构造 CLI 子命令依赖(引导配置 + 数据层 + 日志 + 敏感数据解析)。
+// initCLI builds the dependencies of the CLI subcommands (bootstrap config + data layer + logger + secret resolver).
 func initCLI(cfgPath string) (*cliApp, func(), error) {
 	bootstrap, err := config.NewBootstrap(cfgPath)
 	if err != nil {

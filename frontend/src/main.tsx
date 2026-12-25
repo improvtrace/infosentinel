@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { ToastProvider } from './components/Toast'
-// 自托管 IBM Plex:拉丁字形走 Plex(工程仪器气质),中文回退系统字体
+// Self-hosted IBM Plex: Latin glyphs come from Plex (an engineering-instrument feel), Chinese falls back to system fonts
 import '@fontsource/ibm-plex-sans/400.css'
 import '@fontsource/ibm-plex-sans/500.css'
 import '@fontsource/ibm-plex-sans/600.css'

@@ -52,3 +52,37 @@ func TestWithSlotGuard(t *testing.T) {
 		t.Fatalf("释放后应可再次运行: %v", err)
 	}
 }
+
+// TestAnyRunning 验证"是否有订阅在执行":配置热重载以它判断能否替换执行器。
+func TestAnyRunning(t *testing.T) {
+	r := New(&configStub, nil, artifact.NewSpaces(), "", nil)
+	if r.AnyRunning() {
+		t.Fatal("没有任务时 AnyRunning 应为 false")
+	}
+
+	release := make(chan struct{})
+	started := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		err := r.withSlot([]string{"s1"}, func() error {
+			close(started)
+			<-release
+			return nil
+		})
+		if err != nil {
+			t.Errorf("withSlot: %v", err)
+		}
+	}()
+	<-started
+	if !r.AnyRunning() {
+		t.Error("有任务在执行时 AnyRunning 应为 true")
+	}
+
+	close(release)
+	wg.Wait()
+	if r.AnyRunning() {
+		t.Error("任务结束后 AnyRunning 应为 false")
+	}
+}

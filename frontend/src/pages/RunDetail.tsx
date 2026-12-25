@@ -6,7 +6,7 @@ import { ftime, dur, triggerLabel, parseDsn } from '../fmt'
 import { Crumb, Callout, PageHead, StatusBadge } from '../components/ui'
 import type { RunRecord } from '../types'
 
-// reportDoc 将 Markdown 报告渲染为独立 HTML 文档(与产物空间同样的文档风格)。
+// reportDoc renders a Markdown report as a standalone HTML document (same document style as the artifact space).
 function reportDoc(md: string): string {
   const body = marked.parse(md, { async: false })
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
@@ -32,7 +32,7 @@ export default function RunDetail() {
     get<RunRecord>(`/api/runs/${id}`).then(setR).catch((e) => setErr(errMsg(e)))
   }, [id])
 
-  // 报告正文:Markdown → HTML,沙箱 iframe 渲染(禁脚本)
+  // Report body: Markdown → HTML, rendered in a sandboxed iframe (scripts disabled)
   const doc = useMemo(() => (r?.body ? reportDoc(r.body) : ''), [r?.body])
 
   if (err) return <Callout err={err} />

@@ -40,7 +40,7 @@ export default function ArtifactView() {
           </>
         }
       />
-      {/* 产物为独立 HTML 文档:沙箱 iframe 渲染(禁脚本,防注入) */}
+      {/* Artifacts are standalone HTML documents: rendered in a sandboxed iframe (no scripts, prevents injection) */}
       <iframe
         title={art.name}
         sandbox=""

@@ -2,7 +2,8 @@
 //
 // 任务时长不设整轮超时:由执行器自身封顶(agent 步数上限 × 单次模型请求超时);
 // cron 每个 job 独立 goroutine,慢任务不阻塞其他订阅与后续调度,
-// 同订阅重入由 runner 的防并发守卫拦截。Stop 取消在跑任务并等待退出,
+// 同订阅重入由 runner 的防并发守卫拦截;调度时区取自配置(未配置为系统本地时区)。
+// Stop 取消在跑任务并等待退出,
 // 供进程停机与配置热重载快速收尾。
 package scheduler
 
@@ -48,15 +49,24 @@ type regEntry struct {
 	id cron.EntryID
 }
 
-// New 创建调度器。
-func New() *Scheduler {
+// New 创建调度器。timezone 是 IANA 时区名(如 Asia/Shanghai),空表示系统本地时区;
+// 非法名称返回错误(正常情况下已由配置校验拦截)。
+func New(timezone string) (*Scheduler, error) {
+	loc := time.Local
+	if timezone != "" {
+		loaded, err := time.LoadLocation(timezone)
+		if err != nil {
+			return nil, fmt.Errorf("加载调度时区 %q: %w", timezone, err)
+		}
+		loc = loaded
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Scheduler{
-		// 标准五段表达式;按本地时区调度
-		c:       cron.New(cron.WithLocation(time.Local)),
+		// 标准五段表达式;按配置的时区调度(未配置时为系统本地时区)
+		c:       cron.New(cron.WithLocation(loc)),
 		baseCtx: ctx,
 		cancel:  cancel,
-	}
+	}, nil
 }
 
 // Start 注册全部订阅并启动调度,返回各订阅的下次触发时间。

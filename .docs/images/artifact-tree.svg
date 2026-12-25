@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="880" height="440" viewBox="0 0 880 440" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="artifact-tree-title artifact-tree-desc" id="artifact-tree-root">
+  <title id="artifact-tree-title">产物空间的目录结构</title>
+  <desc id="artifact-tree-desc">产物空间下每 period_days 天一个以周期起始日期命名的分桶,报告 HTML 存放在分桶里;空间名、分桶、文件名依次对应产物 DSN 的三段。</desc>
+  <defs>
+      <style>#artifact-tree-root { --color-paper:   #f4f6fa;
+      --color-ink:     #17202f;
+      --color-muted:   #55617a;
+      --color-accent:  #2456d6;
+      --font-sans:     'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-mono:     'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; }
+      #artifact-tree-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #artifact-tree-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#artifact-tree-root .diagram-container { overflow-x: visible; }
+}</style>
+    <marker id="artifact-tree-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#55617a"/></marker>
+    <marker id="artifact-tree-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2456d6"/></marker>
+    <marker id="artifact-tree-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1f4ec5"/></marker>
+    <marker id="artifact-tree-arrow-soft" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#646e80"/></marker>
+  </defs>
+  <rect width="100%" height="100%" rx="8" fill="#f4f6fa"/>
+
+<path d="M 280 212 H 316 M 316 292 V 132 Q 316 124 324 124 H 352 M 316 212 H 352 M 316 292 Q 316 300 324 300 H 352" fill="none" stroke="#55617a" stroke-width="1"/>
+<line x1="552" y1="300" x2="640" y2="300" stroke="#55617a" stroke-width="1"/>
+<text x="160" y="64" fill="#646e80" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">空间名</text>
+<text x="452" y="64" fill="#646e80" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">分桶</text>
+<text x="740" y="64" fill="#646e80" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">文件名</text>
+<line x1="568" y1="96" x2="592" y2="96" stroke="#55617a" stroke-width="1.2"/>
+<text x="568" y="108" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">每 period_days 天一个分桶,</text>
+<text x="568" y="126" fill="#55617a" font-size="12" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">最多保留 max_dirs 个,超出删最旧</text>
+<text x="40" y="372" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">运行记录里保存的产物路径(DSN):</text>
+<text x="40" y="396" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">local://默认空间/2026-12-24/情报日报-20261224-080000.html</text>
+<rect x="40" y="184" width="240" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="40" y="184" width="240" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="160" y="210" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">产物空间</text>
+<text x="160" y="227" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">storage.spaces[i]</text>
+<rect x="352" y="96" width="200" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="352" y="96" width="200" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="452" y="130" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">2026-12-22/</text>
+<rect x="352" y="184" width="200" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="352" y="184" width="200" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="452" y="218" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">2026-12-23/</text>
+<rect x="352" y="272" width="200" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="352" y="272" width="200" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="452" y="306" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">2026-12-24/</text>
+<rect x="640" y="272" width="200" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="640" y="272" width="200" height="56" rx="6" fill="#2456d6" stroke="#2456d6" stroke-width="1" fill-opacity="0.08"/>
+<text x="740" y="298" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">情报日报</text>
+<text x="740" y="315" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">-20261224-080000.html</text>
+</svg>

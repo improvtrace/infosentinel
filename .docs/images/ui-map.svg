@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="880" height="400" viewBox="0 0 880 400" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="ui-map-title ui-map-desc" id="ui-map-root">
+  <title id="ui-map-title">管理界面的页面地图</title>
+  <desc id="ui-map-desc">侧边栏两组导航:运行态势下有概览、订阅管理、运行历史、产物空间四页,系统管理下是配置管理页。</desc>
+  <defs>
+      <style>#ui-map-root { --color-paper:   #f4f6fa;
+      --color-ink:     #17202f;
+      --color-muted:   #55617a;
+      --color-accent:  #2456d6;
+      --font-sans:     'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-mono:     'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; }
+      #ui-map-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #ui-map-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#ui-map-root .diagram-container { overflow-x: visible; }
+}</style>
+    <marker id="ui-map-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#55617a"/></marker>
+    <marker id="ui-map-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2456d6"/></marker>
+    <marker id="ui-map-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1f4ec5"/></marker>
+    <marker id="ui-map-arrow-soft" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#646e80"/></marker>
+  </defs>
+  <rect width="100%" height="100%" rx="8" fill="#f4f6fa"/>
+
+<path d="M 440 96 V 116 M 366 116 H 760 M 366 116 Q 358 116 358 124 V 136 M 760 116 Q 768 116 768 124 V 136" fill="none" stroke="#55617a" stroke-width="1"/>
+<path d="M 358 192 V 216 M 120 216 H 596 M 120 216 Q 112 216 112 224 V 240 M 596 216 Q 604 216 604 224 V 240 M 276 216 V 240 M 440 216 V 240" fill="none" stroke="#55617a" stroke-width="1"/>
+<line x1="768" y1="192" x2="768" y2="240" stroke="#55617a" stroke-width="1"/>
+<text x="40" y="332" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">详情页从列表进入:订阅详情 /subscriptions/:name · 运行详情 /runs/:id · 产物正文 /artifacts/:space/:bucket/:name</text>
+<text x="40" y="356" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="start">顶栏每 30 秒轮询 /api/healthz:显示在线状态,预检未通过时在顶部提示。</text>
+<rect x="368" y="40" width="144" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="368" y="40" width="144" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="440" y="66" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">InfoSentinel 控制台</text>
+<text x="440" y="83" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">components/Layout.tsx</text>
+<rect x="286" y="136" width="144" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="286" y="136" width="144" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="358" y="162" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">运行态势</text>
+<text x="358" y="179" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">nav-group</text>
+<rect x="696" y="136" width="144" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="696" y="136" width="144" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="768" y="162" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">系统管理</text>
+<text x="768" y="179" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">nav-group</text>
+<rect x="40" y="240" width="144" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="40" y="240" width="144" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="112" y="266" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">概览</text>
+<text x="112" y="283" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">/</text>
+<rect x="204" y="240" width="144" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="204" y="240" width="144" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="276" y="266" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">订阅管理</text>
+<text x="276" y="283" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">/subscriptions</text>
+<rect x="368" y="240" width="144" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="368" y="240" width="144" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="440" y="266" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">运行历史</text>
+<text x="440" y="283" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">/runs</text>
+<rect x="532" y="240" width="144" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="532" y="240" width="144" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="604" y="266" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">产物空间</text>
+<text x="604" y="283" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">/artifacts</text>
+<rect x="696" y="240" width="144" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="696" y="240" width="144" height="56" rx="6" fill="#2456d6" stroke="#2456d6" stroke-width="1" fill-opacity="0.08"/>
+<text x="768" y="266" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">配置管理</text>
+<text x="768" y="283" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">/config</text>
+</svg>

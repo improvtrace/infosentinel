@@ -12,26 +12,27 @@ import (
 	"github.com/cloudwego/eino/components/tool/utils"
 )
 
-// webpageToolParams 是 fetch_webpage 工具的参数。
+// webpageToolParams holds the parameters of the fetch_webpage tool.
 type webpageToolParams struct {
-	// URL 是要抓取的页面地址
+	// URL is the address of the page to fetch
 	URL string `json:"url" jsonschema_description:"full URL of the web page to fetch"`
 }
 
-// webpageTool 持有 fetch_webpage 工具的依赖。
+// webpageTool holds the dependencies of the fetch_webpage tool.
 type webpageTool struct {
 	loader   *url.Loader
 	maxChars int
 }
 
-// NewWebpageTool 创建 fetch_webpage 工具:抓取网页并提取正文纯文本。
-// 底层使用 Eino 扩展组件 document/loader/url(HTML → 文本)。
+// NewWebpageTool creates the fetch_webpage tool: it fetches a web page and
+// extracts the body as plain text. Under the hood it uses the Eino extension
+// component document/loader/url (HTML → text).
 func NewWebpageTool() (tool.InvokableTool, error) {
 	loader, err := url.NewLoader(context.Background(), &url.LoaderConfig{
 		Client: &http.Client{Timeout: HTTPTimeoutSec * time.Second},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("初始化 url loader: %w", err)
+		return nil, fmt.Errorf("init url loader: %w", err)
 	}
 	t := &webpageTool{loader: loader, maxChars: MaxBodyChars}
 	return utils.InferTool(
@@ -42,7 +43,7 @@ func NewWebpageTool() (tool.InvokableTool, error) {
 	)
 }
 
-// invoke 抓取单个网页正文。
+// invoke fetches the body of a single web page.
 func (t *webpageTool) invoke(ctx context.Context, params *webpageToolParams) (string, error) {
 	if params.URL == "" {
 		return friendlyResult(map[string]any{"error": "url must not be empty"}), nil

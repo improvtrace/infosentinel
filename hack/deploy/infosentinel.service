@@ -1,5 +1,5 @@
 [Unit]
-Description=InfoSentinel — Eino 兴趣资讯收集 Agent
+Description=InfoSentinel - interest intelligence collection agent built on Eino
 Documentation=https://github.com/improvtrace/infosentinel
 After=network-online.target
 Wants=network-online.target
@@ -12,10 +12,10 @@ Group=infosentinel
 ExecStart=__PREFIX__/bin/infosentinel -c __PREFIX__/config/config.yaml serve
 Restart=on-failure
 RestartSec=5
-# 环境文件:INFOSENTINEL_ENCRYPT_KEY(加密主密钥;业务配置与密钥均在 Web 界面维护)
+# Environment file: INFOSENTINEL_ENCRYPT_KEY (the encryption master key; business config and keys are maintained in the web console)
 EnvironmentFile=-__PREFIX__/config/env
 
-# 安全加固
+# Hardening
 NoNewPrivileges=true
 ProtectHome=true
 ProtectSystem=full

@@ -26,7 +26,7 @@ func (d *Data) StartRun(ctx context.Context, subscription, trigger string) (int6
 
 // FinishRun 实现 repository.RunRepository:成功写 subject/body/artifacts,失败写错误信息;
 // 记录不存在时静默返回。
-func (d *Data) FinishRun(ctx context.Context, id int64, runErr error, subject, body string, artifacts []string) error {
+func (d *Data) FinishRun(ctx context.Context, id int64, result repository.RunResult) error {
 	row, err := d.client.SubscriptionRun.Get(ctx, int(id))
 	if ent.IsNotFound(err) {
 		return nil
@@ -34,18 +34,18 @@ func (d *Data) FinishRun(ctx context.Context, id int64, runErr error, subject, b
 	if err != nil {
 		return fmt.Errorf("读取运行记录 %d: %w", id, err)
 	}
-	now := time.Now()
-	up := d.client.SubscriptionRun.UpdateOne(row).
-		SetFinishedAt(now).
-		SetDuration(int64(now.Sub(row.StartedAt))).
-		SetSubject(subject).
-		SetBody(body)
+	artifacts := result.Artifacts
 	if artifacts == nil {
 		artifacts = []string{}
 	}
-	up = up.SetArtifacts(artifacts)
-	if runErr != nil {
-		up = up.SetStatus(string(repository.RunStatusFailed)).SetError(runErr.Error())
+	up := d.client.SubscriptionRun.UpdateOne(row).
+		SetFinishedAt(time.Now()).
+		SetDuration(int64(result.Duration)).
+		SetSubject(result.Subject).
+		SetBody(result.Body).
+		SetArtifacts(artifacts)
+	if result.Err != nil {
+		up = up.SetStatus(string(repository.RunStatusFailed)).SetError(result.Err.Error())
 	} else {
 		up = up.SetStatus(string(repository.RunStatusSuccess))
 	}
@@ -53,6 +53,20 @@ func (d *Data) FinishRun(ctx context.Context, id int64, runErr error, subject, b
 		return fmt.Errorf("收尾运行记录 %d: %w", id, err)
 	}
 	return nil
+}
+
+// FailStaleRuns 实现 repository.RunRepository:把残留的 running 记录标记为失败。
+func (d *Data) FailStaleRuns(ctx context.Context, reason string) (int, error) {
+	n, err := d.client.SubscriptionRun.Update().
+		Where(subscriptionrun.Status(string(repository.RunStatusRunning))).
+		SetStatus(string(repository.RunStatusFailed)).
+		SetError(reason).
+		SetFinishedAt(time.Now()).
+		Save(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("清理残留的运行记录: %w", err)
+	}
+	return n, nil
 }
 
 // ListRuns 实现 repository.RunRepository:按开始时间倒序;subscription 非空时过滤。

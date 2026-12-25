@@ -3,17 +3,54 @@ import { del, errMsg, get, post, mutationMessage, put } from '../../api'
 import { IconKey, IconTrash } from '../../components/icons'
 import { Section } from '../../components/ui'
 import { useToast } from '../../components/Toast'
-import type { MutationResult, Settings as SettingsT, StorageSpace, TestResult } from '../../types'
+import type {
+  MutationResult,
+  SearchProviderConfig,
+  Settings as SettingsT,
+  StorageSpace,
+  TestResult,
+} from '../../types'
 
 interface SettingsResp extends SettingsT {
   secrets?: string[]
 }
 
+type Section = keyof SettingsT
+
 const LLM_KEY = 'llm.api_key'
 const SMTP_KEY = 'smtp.password'
 
-// spacePasswordName 与后端 config.SpacePasswordName 一致:逐空间密码名。
+const SECTION_LABEL: Record<Section, string> = {
+  llm: '模型',
+  mailer: '发送',
+  server: '界面',
+  storage: '产物空间',
+  search: '搜索服务',
+  runtime: '运行参数',
+}
+
+// spacePasswordName matches config.SpacePasswordName in the backend: the password name for each space.
 const spacePasswordName = (space: string) => `storage.${space}.password`
+
+// searchKeyName matches config.SearchAPIKeyName in the backend: the key name for each provider type.
+const searchKeyName = (provider: SearchProviderConfig) => `search.${provider.type}.api_key`
+
+// sameHost 比较两个地址的主机是否相同(不区分大小写);与后端判断"能否复用模型密钥"的规则一致。
+const sameHost = (a: string, b: string) => {
+  const host = (u: string) => {
+    try {
+      return new URL(u).host.toLowerCase()
+    } catch {
+      return ''
+    }
+  }
+  const ha = host(a)
+  return ha !== '' && ha === host(b)
+}
+
+// 思考模式未显式配置时,界面按"关闭"处理并随保存写回:模型改名或服务端默认值变化
+// 不会让执行器意外切换到耗时的思考模式。
+const THINKING_DEFAULT = 'disabled'
 
 // newSpace 返回一个空白产物空间(用于「添加空间」)。
 const newSpace = (): StorageSpace => ({
@@ -26,11 +63,15 @@ const newSpace = (): StorageSpace => ({
   ftp: { host: '', port: 21, username: '', base_dir: '', tls: false },
 })
 
+// newProvider 返回一个空白的搜索服务提供方(用于「添加提供方」)。
+const newProvider = (): SearchProviderConfig => ({ type: 'deepseek', base_url: '' })
+
 export default function Settings() {
   const [s, setS] = useState<SettingsResp | null>(null)
   const [secrets, setSecrets] = useState<string[]>([])
   const [llmKey, setLlmKey] = useState('')
   const [smtpPass, setSmtpPass] = useState('')
+  const [searchKey, setSearchKey] = useState('')
   const [spacePasses, setSpacePasses] = useState<Record<string, string>>({})
   const [testTo, setTestTo] = useState('')
   const [saving, setSaving] = useState('')
@@ -40,7 +81,12 @@ export default function Settings() {
   const load = () => {
     get<SettingsResp>('/api/settings')
       .then((r) => {
-        setS(r)
+        setS({
+          ...r,
+          llm: { ...r.llm, thinking: r.llm.thinking || THINKING_DEFAULT },
+          search: r.search ?? { providers: [] },
+          runtime: r.runtime ?? {},
+        })
         setSecrets(r.secrets ?? [])
       })
       .catch((e) => toast.err(errMsg(e)))
@@ -48,8 +94,13 @@ export default function Settings() {
   useEffect(load, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // save 保存分区设置;表单中输入的密钥随请求体一并提交,由后端加密落库
-  const save = async (section: 'llm' | 'mailer' | 'server' | 'storage') => {
+  const save = async (section: Section) => {
     if (!s) return false
+    // 搜索密钥归属于第一个提供方:没有提供方时密钥无处落库
+    if (section === 'search' && searchKey.trim() !== '' && s.search.providers.length === 0) {
+      toast.err('请先添加搜索服务提供方,再填写密钥')
+      return false
+    }
     setSaving(section)
     try {
       let body: Record<string, unknown> = { ...s[section] }
@@ -61,6 +112,10 @@ export default function Settings() {
       if (section === 'mailer' && smtpPass.trim() !== '') {
         body.secret = smtpPass
         submittedPasswords = [smtpPass]
+      }
+      if (section === 'search' && searchKey.trim() !== '') {
+        body.secret = searchKey
+        submittedPasswords = [searchKey]
       }
       if (section === 'storage') {
         // 逐空间密码:非空的随本次保存提交,空值不动已存密钥
@@ -74,12 +129,11 @@ export default function Settings() {
         toast.err(m.err)
         return false
       }
-      toast.ok(
-        `${{ llm: '模型', mailer: '发送', server: '界面', storage: '产物空间' }[section]}设置已保存并生效${submittedPasswords.length > 0 ? ',密钥已加密保存' : ''}`,
-      )
+      toast.ok(`${SECTION_LABEL[section]}设置已保存并生效${submittedPasswords.length > 0 ? ',密钥已加密保存' : ''}`)
       if (submittedPasswords.length > 0) {
         if (section === 'llm') setLlmKey('')
         if (section === 'mailer') setSmtpPass('')
+        if (section === 'search') setSearchKey('')
         if (section === 'storage') setSpacePasses({})
         load() // 刷新"已配置"徽标
       }
@@ -93,14 +147,16 @@ export default function Settings() {
   }
 
   // test 用表单当前值做同步测试(不落库):表单密钥非空时优先使用,空则回退已保存密钥
-  const test = async (kind: 'llm' | 'mailer') => {
+  const test = async (kind: 'llm' | 'mailer' | 'search') => {
     if (!s) return
     setTesting(kind)
     try {
       const body =
         kind === 'llm'
           ? { config: s.llm, secret: llmKey }
-          : { config: s.mailer, secret: smtpPass, to: testTo.trim() }
+          : kind === 'search'
+            ? { config: s.search, secret: searchKey }
+            : { config: s.mailer, secret: smtpPass, to: testTo.trim() }
       const r = await post<TestResult>(`/api/settings/${kind}/test`, body)
       if (r.ok) toast.ok(r.message)
       else toast.err(r.message)
@@ -174,6 +230,27 @@ export default function Settings() {
       const sp = prev.storage.spaces[i]
       if (!window.confirm(`删除产物空间 "${sp.name || '(未命名)'}"?已关联它的订阅保存时会校验失败`)) return prev
       return { ...prev, storage: { spaces: prev.storage.spaces.filter((_, j) => j !== i) } }
+    })
+  }
+
+  // ---- 搜索服务提供方列表编辑 ----
+  const updateProvider = (i: number, patch: Partial<SearchProviderConfig>) => {
+    setS((prev) => {
+      if (!prev) return prev
+      const providers = prev.search.providers.map((p, j) => (j === i ? { ...p, ...patch } : p))
+      return { ...prev, search: { providers } }
+    })
+  }
+
+  const addProvider = () => {
+    setS((prev) => (prev ? { ...prev, search: { providers: [...prev.search.providers, newProvider()] } } : prev))
+  }
+
+  const removeProvider = (i: number) => {
+    if (!window.confirm(`删除搜索服务提供方 ${i + 1}?`)) return
+    setS((prev) => {
+      if (!prev) return prev
+      return { ...prev, search: { providers: prev.search.providers.filter((_, j) => j !== i) } }
     })
   }
 
@@ -289,6 +366,10 @@ export default function Settings() {
 
   if (!s) return <div className="empty mt-6">加载中…</div>
 
+  // 搜索密钥归属于第一个提供方;它的地址与模型服务相同时不需要单独的密钥
+  const firstProvider = s.search.providers[0]
+  const reusesLLMKey = !!firstProvider && sameHost(firstProvider.base_url, s.llm.base_url)
+
   return (
     <div>
       <Section title="模型(OpenAI 兼容协议)">
@@ -314,6 +395,42 @@ export default function Settings() {
               <label className="field-label">最大循环步数</label>
               <input className="input" type="number" value={s.llm.max_step} onChange={(e) => setS({ ...s, llm: { ...s.llm, max_step: Number(e.target.value) } })} />
             </div>
+            <div>
+              <label className="field-label">思考模式(thinking)</label>
+              <select
+                className="input"
+                value={s.llm.thinking ?? THINKING_DEFAULT}
+                onChange={(e) => {
+                  const thinking = e.target.value
+                  // 思考投入只对开启的思考模式有意义,关闭时一并清空
+                  setS({
+                    ...s,
+                    llm: { ...s.llm, thinking, reasoning_effort: thinking === 'enabled' ? s.llm.reasoning_effort : undefined },
+                  })
+                }}
+              >
+                <option value="disabled">关闭</option>
+                <option value="enabled">开启</option>
+                <option value="">跟随服务端默认(不下发)</option>
+              </select>
+              <p className="field-hint">显式下发,不依赖服务端默认值;开启后温度参数不生效</p>
+            </div>
+            {s.llm.thinking === 'enabled' && (
+              <div>
+                <label className="field-label">思考投入(reasoning_effort)</label>
+                <select
+                  className="input"
+                  value={s.llm.reasoning_effort ?? ''}
+                  onChange={(e) => setS({ ...s, llm: { ...s.llm, reasoning_effort: e.target.value || undefined } })}
+                >
+                  <option value="">服务端默认</option>
+                  <option value="low">low</option>
+                  <option value="high">high</option>
+                  <option value="max">max</option>
+                </select>
+                <p className="field-hint">投入越高推理越充分,单步耗时与费用也越高;工具循环的每一步都会思考</p>
+              </div>
+            )}
           </div>
 
           {secretRow(LLM_KEY, '模型 API Key', 'sk-...', llmKey, setLlmKey)}
@@ -328,6 +445,66 @@ export default function Settings() {
             </span>
           </div>
         </div>
+      </Section>
+
+      <Section title="搜索服务(执行时联网检索的渠道)">
+        <div className="flex flex-col gap-4">
+          {s.search.providers.map((p, i) => (
+            <div key={i} className="card p-5">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="m-0 text-[13.5px] font-semibold">提供方 {i + 1}</h3>
+                {/* 后端要求至少保留一个提供方:只剩一个时不提供删除 */}
+                {s.search.providers.length > 1 && (
+                  <button className="btn btn-danger btn-sm" onClick={() => removeProvider(i)}>
+                    <IconTrash width={12} height={12} /> 删除
+                  </button>
+                )}
+              </div>
+              <div className="grid md:grid-cols-2 gap-x-5">
+                <div>
+                  <label className="field-label">类型</label>
+                  <select className="input" value={p.type} onChange={(e) => updateProvider(i, { type: e.target.value })}>
+                    <option value="deepseek">deepseek(DeepSeek 搜索)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="field-label">Base URL(API 根地址)</label>
+                  <input
+                    className="input"
+                    placeholder="https://api.deepseek.com"
+                    value={p.base_url}
+                    onChange={(e) => updateProvider(i, { base_url: e.target.value })}
+                  />
+                </div>
+              </div>
+            </div>
+          ))}
+
+          {firstProvider ? (
+            <div className="card p-5">
+              {secretRow(searchKeyName(firstProvider), '搜索服务 API Key', 'sk-...', searchKey, setSearchKey)}
+              <p className="field-hint">
+                密钥归属于提供方 1;
+                {reusesLLMKey
+                  ? '该地址与模型服务相同,未单独保存密钥时直接复用模型 API Key'
+                  : '该地址与模型服务不同,需要单独填写密钥'}
+              </p>
+            </div>
+          ) : (
+            <div className="empty">尚无搜索提供方,请先添加</div>
+          )}
+        </div>
+        <div className="mt-4 flex gap-2 items-center flex-wrap">
+          <button className="btn btn-ghost" onClick={addProvider}>+ 添加提供方</button>
+          <button className="btn" disabled={saving === 'search'} onClick={() => save('search')}>保存搜索设置</button>
+          <button className="btn btn-ghost" disabled={testing === 'search'} onClick={() => test('search')}>
+            {testing === 'search' ? '测试中…' : '测试'}
+          </button>
+          <span className="text-[12px] text-slate-400 self-center">
+            用当前表单值发送一次最小查询(不保存);密钥留空时使用已保存密钥
+          </span>
+        </div>
+        <p className="field-hint mt-2">至少保留一个提供方;有多个时按顺序尝试,前者不可用时顺延到下一个</p>
       </Section>
 
       <Section title="发送(站内信 / 邮件)">
@@ -433,6 +610,22 @@ export default function Settings() {
           <p className="field-hint">默认仅监听本机;修改后需重启服务生效</p>
           <div className="mt-5">
             <button className="btn" disabled={saving === 'server'} onClick={() => save('server')}>保存界面设置</button>
+          </div>
+        </div>
+      </Section>
+
+      <Section title="运行参数">
+        <div className="card p-5">
+          <label className="field-label">调度时区(IANA 名称)</label>
+          <input
+            className="input max-w-sm"
+            placeholder="留空使用服务所在机器的本地时区"
+            value={s.runtime.timezone ?? ''}
+            onChange={(e) => setS({ ...s, runtime: { ...s.runtime, timezone: e.target.value } })}
+          />
+          <p className="field-hint">订阅的 cron 表达式按该时区解释,如 Asia/Shanghai;保存后调度立即按新时区重建</p>
+          <div className="mt-5">
+            <button className="btn" disabled={saving === 'runtime'} onClick={() => save('runtime')}>保存运行参数</button>
           </div>
         </div>
       </Section>

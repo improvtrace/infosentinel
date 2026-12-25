@@ -17,20 +17,23 @@ import (
 	"github.com/cloudwego/eino/components/tool/utils"
 )
 
-// hackerNewsAPI 是 HN Firebase API 根地址。var 以便测试注入 mock 服务。
+// hackerNewsAPI is the root URL of the HN Firebase API. It is a var so that tests
+// can inject a mock server.
 var hackerNewsAPI = "https://hacker-news.firebaseio.com/v0"
 
-// HN 工具内置参数(无全局配置):min_points/top_n 由 LLM 按主题指令传入。
+// Built-in parameters of the HN tool (no global config): min_points/top_n are
+// passed in by the LLM following the topic instructions.
 const (
-	// hnDefaultTopN 是默认返回的热榜条数。
+	// hnDefaultTopN is the default number of trending items returned.
 	hnDefaultTopN = 15
-	// hnMaxTopN 是单次返回条数上限,控制上下文长度。
+	// hnMaxTopN is the upper limit on the number of items returned per call, to
+	// control context length.
 	hnMaxTopN = 30
-	// hnDefaultMinPoints 是默认最低分阈值。
+	// hnDefaultMinPoints is the default minimum score threshold.
 	hnDefaultMinPoints = 50
 )
 
-// hnItem 是返回给 LLM 的单条 HN 热榜条目。
+// hnItem is a single HN trending-list item returned to the LLM.
 type hnItem struct {
 	Title       string `json:"title"`
 	URL         string `json:"url"`
@@ -40,7 +43,7 @@ type hnItem struct {
 	PublishedAt string `json:"published_at"`
 }
 
-// hnStory 是 HN API 的条目原始结构。
+// hnStory is the raw item structure of the HN API.
 type hnStory struct {
 	ID          int    `json:"id"`
 	Title       string `json:"title"`
@@ -52,15 +55,17 @@ type hnStory struct {
 	Descendants int    `json:"descendants"`
 }
 
-// hnToolParams 是 fetch_hackernews 工具的参数。
+// hnToolParams holds the parameters of the fetch_hackernews tool.
 type hnToolParams struct {
-	// MinPoints 是最低分阈值,过滤低热度条目;留空用默认值
+	// MinPoints is the minimum score threshold, filtering out low-popularity
+	// items; leave it unset to use the default
 	MinPoints int `json:"min_points,omitempty" jsonschema_description:"minimum score threshold; omit for default (50)"`
-	// TopN 是返回条数上限;留空用默认值
+	// TopN is the upper limit on the number of items returned; leave it unset to
+	// use the default
 	TopN int `json:"top_n,omitempty" jsonschema_description:"max stories to return; omit for default (15)"`
 }
 
-// hnTool 持有 fetch_hackernews 工具的依赖。
+// hnTool holds the dependencies of the fetch_hackernews tool.
 type hnTool struct {
 	client *http.Client
 	window time.Duration
@@ -68,7 +73,8 @@ type hnTool struct {
 	nowFn  func() time.Time
 }
 
-// NewHackerNewsTool 创建 fetch_hackernews 工具:拉取 Hacker News 首页热榜。
+// NewHackerNewsTool creates the fetch_hackernews tool: it fetches the Hacker
+// News front-page trending list.
 func NewHackerNewsTool(store *SeenStore) (tool.InvokableTool, error) {
 	t := &hnTool{
 		client: &http.Client{Timeout: HTTPTimeoutSec * time.Second},
@@ -85,7 +91,7 @@ func NewHackerNewsTool(store *SeenStore) (tool.InvokableTool, error) {
 	)
 }
 
-// invoke 执行 HN 拉取。
+// invoke performs the HN fetch.
 func (t *hnTool) invoke(ctx context.Context, params *hnToolParams) (string, error) {
 	now := t.nowFn()
 
@@ -103,7 +109,7 @@ func (t *hnTool) invoke(ctx context.Context, params *hnToolParams) (string, erro
 		return friendlyResult(map[string]any{"error": fmt.Sprintf("fetch topstories failed: %v", err)}), nil
 	}
 	if len(ids) > topN*3 {
-		ids = ids[:topN*3] // 多取一些以留出分数/去重过滤余量
+		ids = ids[:topN*3] // fetch a few extra to leave headroom for score/dedup filtering
 	}
 
 	stories := fetchStories(ctx, t.client, ids, topN*3)
@@ -116,7 +122,7 @@ func (t *hnTool) invoke(ctx context.Context, params *hnToolParams) (string, erro
 		}
 		link := s.URL
 		if link == "" {
-			// Ask HN 等无外链的讨论帖指向 HN 页面本身
+			// Discussion threads without an external link, such as Ask HN, point to the HN page itself
 			link = fmt.Sprintf("https://news.ycombinator.com/item?id=%d", s.ID)
 		}
 		pub := time.Unix(s.Time, 0)
@@ -147,7 +153,7 @@ func (t *hnTool) invoke(ctx context.Context, params *hnToolParams) (string, erro
 	return friendlyResult(map[string]any{"items": items}), nil
 }
 
-// getJSON 请求 url 并解析 JSON 到 out。
+// getJSON requests url and decodes the JSON into out.
 func (t *hnTool) getJSON(ctx context.Context, u string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
@@ -164,7 +170,8 @@ func (t *hnTool) getJSON(ctx context.Context, u string, out any) error {
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
-// fetchStories 并发拉取 story 详情(限制并发,避免对 API 压力过大)。
+// fetchStories fetches story details concurrently (with bounded concurrency, to
+// avoid putting too much load on the API).
 func fetchStories(ctx context.Context, client *http.Client, ids []int, limit int) []hnStory {
 	var (
 		mu    sync.Mutex
@@ -219,7 +226,7 @@ func fetchStories(ctx context.Context, client *http.Client, ids []int, limit int
 	return out
 }
 
-// repoItem 是返回给 LLM 的单个 trending 仓库。
+// repoItem is a single trending repository returned to the LLM.
 type repoItem struct {
 	Repo        string `json:"repo"`
 	Description string `json:"description"`
@@ -228,24 +235,27 @@ type repoItem struct {
 	URL         string `json:"url"`
 }
 
-// trendingTopN 是单次返回的 trending 仓库数上限(无全局配置)。
+// trendingTopN is the upper limit on the number of trending repos returned per
+// call (no global config).
 const trendingTopN = 10
 
-// trendingToolParams 是 fetch_github_trending 工具的参数。
+// trendingToolParams holds the parameters of the fetch_github_trending tool.
 type trendingToolParams struct {
-	// Language 是编程语言筛选;留空不过滤;all 表示不过滤
+	// Language is the programming language filter; leave it unset for no
+	// filtering, and "all" also means no filtering
 	Language string `json:"language,omitempty" jsonschema_description:"programming language filter, e.g. go, python; omit or 'all' for no filter"`
 }
 
-// trendingTool 持有 fetch_github_trending 工具的依赖。
+// trendingTool holds the dependencies of the fetch_github_trending tool.
 type trendingTool struct {
 	client  *http.Client
-	baseURL string // 可注入,便于测试
+	baseURL string // injectable, to ease testing
 	store   *SeenStore
 	nowFn   func() time.Time
 }
 
-// NewGitHubTrendingTool 创建 fetch_github_trending 工具:抓取 GitHub Trending 页面。
+// NewGitHubTrendingTool creates the fetch_github_trending tool: it scrapes the
+// GitHub Trending page.
 func NewGitHubTrendingTool(store *SeenStore) (tool.InvokableTool, error) {
 	t := &trendingTool{
 		client:  &http.Client{Timeout: HTTPTimeoutSec * time.Second},
@@ -261,7 +271,7 @@ func NewGitHubTrendingTool(store *SeenStore) (tool.InvokableTool, error) {
 	)
 }
 
-// invoke 抓取并解析 GitHub Trending。
+// invoke fetches and parses GitHub Trending.
 func (t *trendingTool) invoke(ctx context.Context, params *trendingToolParams) (string, error) {
 	lang := params.Language
 

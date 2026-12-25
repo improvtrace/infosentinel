@@ -1,12 +1,13 @@
 //go:build wireinject
 // +build wireinject
 
-// wire.go 声明 wire 依赖注入器;实际构造代码由 wire 工具生成到 wire_gen.go。
+// wire.go declares the wire injectors; the actual construction code is generated into wire_gen.go
+// by the wire tool.
 //
-// 重新生成:make wire(内部调用 hack/wire.sh)
+// Regenerate with: make wire (which runs hack/wire.sh)
 //
-//	initApp  serve 常驻应用(kratos app)
-//	initCLI  run / list / migrate 子命令所需依赖
+//	initApp  the long-running serve application (kratos app)
+//	initCLI  dependencies for the run / list / migrate subcommands
 package main
 
 import (
@@ -18,13 +19,13 @@ import (
 	"github.com/tomasgdl/infosentinel/backend/pkg/logger"
 )
 
-// initApp 构造 serve 常驻应用。
+// initApp builds the long-running serve application.
 func initApp(cfgPath string) (*kratos.App, func(), error) {
 	wire.Build(config.ProviderSet, logger.ProviderSet, data.ProviderSet, appProviderSet)
 	return nil, nil, nil
 }
 
-// initCLI 构造 CLI 子命令依赖(引导配置 + 数据层 + 日志 + 敏感数据解析)。
+// initCLI builds the dependencies of the CLI subcommands (bootstrap config + data layer + logger + secret resolver).
 func initCLI(cfgPath string) (*cliApp, func(), error) {
 	wire.Build(config.ProviderSet, logger.ProviderSet, data.ProviderSet, cliProviderSet)
 	return nil, nil, nil

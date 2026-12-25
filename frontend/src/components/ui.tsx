@@ -11,7 +11,7 @@ const toneText: Record<Tone, string> = {
   accent: 'text-accent',
 }
 
-/** 页头:标题 + 描述 + 右侧动作区。 */
+/** Page header: title + description + actions on the right. */
 export function PageHead({
   title,
   desc,
@@ -32,7 +32,7 @@ export function PageHead({
   )
 }
 
-/** 仪表带:概览页的统计主角,数字直接落在面板上,细线分格。 */
+/** Gauge band: the stats lead of the overview page - numbers sit directly on the panel, divided by hairlines. */
 export function StatBand({ items }: { items: { key: ReactNode; value: ReactNode; tone?: Tone }[] }) {
   return (
     <div className="statband">

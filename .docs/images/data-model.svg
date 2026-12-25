@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="880" height="464" viewBox="0 0 880 464" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="data-model-title data-model-desc" id="data-model-root">
+  <title id="data-model-title">数据模型</title>
+  <desc id="data-model-desc">六张表:topics、subscriptions、targets、settings、secrets、subscription_runs;订阅按名称引用主题、推送目标与产物空间,运行记录按订阅名归属。</desc>
+  <defs>
+      <style>#data-model-root { --color-paper:   #f4f6fa;
+      --color-ink:     #17202f;
+      --color-muted:   #55617a;
+      --color-accent:  #2456d6;
+      --font-sans:     'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-mono:     'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; }
+      #data-model-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #data-model-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#data-model-root .diagram-container { overflow-x: visible; }
+}</style>
+    <marker id="data-model-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#55617a"/></marker>
+    <marker id="data-model-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2456d6"/></marker>
+    <marker id="data-model-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1f4ec5"/></marker>
+    <marker id="data-model-arrow-soft" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#646e80"/></marker>
+  </defs>
+  <rect width="100%" height="100%" rx="8" fill="#f4f6fa"/>
+
+<line x1="240" y1="81" x2="340" y2="81" stroke="#55617a" stroke-width="1"/>
+<line x1="540" y1="81" x2="640" y2="81" stroke="#55617a" stroke-width="1"/>
+<line x1="440" y1="178" x2="440" y2="244" stroke="#55617a" stroke-width="1"/>
+<path d="M 340 160 H 148 Q 140 160 140 168 V 244" fill="none" stroke="#55617a" stroke-width="1" stroke-dasharray="5,4"/>
+<text x="252" y="75" fill="#646e80" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">N</text>
+<text x="328" y="75" fill="#646e80" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">N</text>
+<rect x="270" y="57" width="40" height="16" rx="2" fill="#f4f6fa"/>
+<text x="290" y="69" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">引用</text>
+<text x="552" y="75" fill="#646e80" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">N</text>
+<text x="628" y="75" fill="#646e80" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">N</text>
+<rect x="570" y="57" width="40" height="16" rx="2" fill="#f4f6fa"/>
+<text x="590" y="69" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">引用</text>
+<text x="450" y="196" fill="#646e80" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">1</text>
+<text x="450" y="236" fill="#646e80" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">N</text>
+<rect x="448" y="203" width="124" height="16" rx="2" fill="#f4f6fa"/>
+<text x="510" y="215" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">按名称记录每次运行</text>
+<rect x="168" y="136" width="156" height="16" rx="2" fill="#f4f6fa"/>
+<text x="246" y="148" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">space 按名引用产物空间</text>
+<text x="328" y="154" fill="#646e80" font-size="8" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">0..1</text>
+<rect x="40" y="40" width="200" height="82" rx="6" fill="#f4f6fa"/>
+<rect x="40" y="40" width="200" height="82" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<rect x="48" y="50" width="28" height="12" rx="2" fill="none" stroke="#17202f" stroke-width="0.8" stroke-opacity="0.4"/>
+<text x="62" y="59" fill="#646e80" font-size="7" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.56">ENT</text>
+<text x="152" y="60" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">topics</text>
+<line x1="41" y1="70" x2="239" y2="70" stroke="#17202f" stroke-width="1" stroke-opacity="0.1"/>
+<text x="52" y="86" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start"># id</text>
+<text x="52" y="100" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">name  unique</text>
+<text x="52" y="114" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">prompt</text>
+<rect x="340" y="40" width="200" height="138" rx="6" fill="#f4f6fa"/>
+<rect x="340" y="40" width="200" height="138" rx="6" fill="#2456d6" stroke="#2456d6" stroke-width="1" fill-opacity="0.08"/>
+<rect x="348" y="50" width="28" height="12" rx="2" fill="none" stroke="#2456d6" stroke-width="0.8" stroke-opacity="0.5"/>
+<text x="362" y="59" fill="#2456d6" font-size="7" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.56">ENT</text>
+<text x="452" y="60" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">subscriptions</text>
+<line x1="341" y1="70" x2="539" y2="70" stroke="#17202f" stroke-width="1" stroke-opacity="0.1"/>
+<text x="352" y="86" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start"># id</text>
+<text x="352" y="100" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">name  unique</text>
+<text x="352" y="114" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">→ topics[]  json</text>
+<text x="352" y="128" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">synthesis</text>
+<text x="352" y="142" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">cron</text>
+<text x="352" y="156" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">→ targets[]  json</text>
+<text x="352" y="170" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">→ space</text>
+<rect x="640" y="40" width="200" height="110" rx="6" fill="#f4f6fa"/>
+<rect x="640" y="40" width="200" height="110" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<rect x="648" y="50" width="28" height="12" rx="2" fill="none" stroke="#17202f" stroke-width="0.8" stroke-opacity="0.4"/>
+<text x="662" y="59" fill="#646e80" font-size="7" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.56">ENT</text>
+<text x="752" y="60" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">targets</text>
+<line x1="641" y1="70" x2="839" y2="70" stroke="#17202f" stroke-width="1" stroke-opacity="0.1"/>
+<text x="652" y="86" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start"># id</text>
+<text x="652" y="100" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">name  unique</text>
+<text x="652" y="114" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">type</text>
+<text x="652" y="128" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">to</text>
+<text x="652" y="142" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">subject_prefix</text>
+<rect x="40" y="244" width="200" height="96" rx="6" fill="#f4f6fa"/>
+<rect x="40" y="244" width="200" height="96" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<rect x="48" y="254" width="28" height="12" rx="2" fill="none" stroke="#17202f" stroke-width="0.8" stroke-opacity="0.4"/>
+<text x="62" y="263" fill="#646e80" font-size="7" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.56">ENT</text>
+<text x="152" y="264" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">settings</text>
+<line x1="41" y1="274" x2="239" y2="274" stroke="#17202f" stroke-width="1" stroke-opacity="0.1"/>
+<text x="52" y="290" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start"># key  unique</text>
+<text x="52" y="304" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">value  json</text>
+<text x="52" y="318" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">keys: llm · mailer · server</text>
+<text x="52" y="332" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">storage · search · runtime</text>
+<rect x="340" y="244" width="200" height="180" rx="6" fill="#f4f6fa"/>
+<rect x="340" y="244" width="200" height="180" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<rect x="348" y="254" width="28" height="12" rx="2" fill="none" stroke="#17202f" stroke-width="0.8" stroke-opacity="0.4"/>
+<text x="362" y="263" fill="#646e80" font-size="7" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.56">ENT</text>
+<text x="452" y="264" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">subscription_runs</text>
+<line x1="341" y1="274" x2="539" y2="274" stroke="#17202f" stroke-width="1" stroke-opacity="0.1"/>
+<text x="352" y="290" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start"># id</text>
+<text x="352" y="304" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">→ subscription</text>
+<text x="352" y="318" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">trigger</text>
+<text x="352" y="332" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">status</text>
+<text x="352" y="346" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">started_at</text>
+<text x="352" y="360" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">finished_at</text>
+<text x="352" y="374" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">duration</text>
+<text x="352" y="388" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">error</text>
+<text x="352" y="402" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">subject · body</text>
+<text x="352" y="416" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">artifacts[]  json</text>
+<rect x="640" y="244" width="200" height="68" rx="6" fill="#f4f6fa"/>
+<rect x="640" y="244" width="200" height="68" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<rect x="648" y="254" width="28" height="12" rx="2" fill="none" stroke="#17202f" stroke-width="0.8" stroke-opacity="0.4"/>
+<text x="662" y="263" fill="#646e80" font-size="7" font-weight="500" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.56">ENT</text>
+<text x="752" y="264" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">secrets</text>
+<line x1="641" y1="274" x2="839" y2="274" stroke="#17202f" stroke-width="1" stroke-opacity="0.1"/>
+<text x="652" y="290" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start"># name  unique</text>
+<text x="652" y="304" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="start">value  AES-256-GCM</text>
+</svg>

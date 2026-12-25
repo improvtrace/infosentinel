@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="880" height="696" viewBox="0 0 880 696" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="run-pipeline-title run-pipeline-desc" id="run-pipeline-root">
+  <title id="run-pipeline-title">一轮订阅的执行流程</title>
+  <desc id="run-pipeline-desc">触发后依次解析密钥、意图分组、逐组采集、合成、推送;分析失败回退逐主题,任一步失败则标记失败且不写回去重状态。</desc>
+  <defs>
+      <style>#run-pipeline-root { --color-paper:   #f4f6fa;
+      --color-ink:     #17202f;
+      --color-muted:   #55617a;
+      --color-accent:  #2456d6;
+      --font-sans:     'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-mono:     'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; }
+      #run-pipeline-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #run-pipeline-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#run-pipeline-root .diagram-container { overflow-x: visible; }
+}</style>
+    <marker id="run-pipeline-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#55617a"/></marker>
+    <marker id="run-pipeline-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2456d6"/></marker>
+    <marker id="run-pipeline-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#1f4ec5"/></marker>
+    <marker id="run-pipeline-arrow-soft" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#646e80"/></marker>
+  </defs>
+  <rect width="100%" height="100%" rx="8" fill="#f4f6fa"/>
+
+<path d="M 440 88 L 440 128" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#run-pipeline-arrow)"/>
+<path d="M 440 184 L 440 224" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#run-pipeline-arrow)"/>
+<path d="M 440 280 L 440 320" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#run-pipeline-arrow)"/>
+<path d="M 440 376 L 440 416" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#run-pipeline-arrow)"/>
+<path d="M 440 472 L 440 512" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#run-pipeline-arrow)"/>
+<path d="M 440 568 L 440 608" fill="none" stroke="#55617a" stroke-width="1.2" marker-end="url(#run-pipeline-arrow)"/>
+<path d="M 560 252 L 680 252" fill="none" stroke="#55617a" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#run-pipeline-arrow)"/>
+<path d="M 760 280 L 760 296 Q 760 304 752 304 L 512 304 Q 504 304 504 312 L 504 320" fill="none" stroke="#55617a" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#run-pipeline-arrow)"/>
+<path d="M 320 348 L 136 348 Q 128 348 128 356 L 128 608" fill="none" stroke="#55617a" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#run-pipeline-arrow)"/>
+<path d="M 320 540 L 236 540 Q 228 540 228 548 L 228 608" fill="none" stroke="#55617a" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#run-pipeline-arrow)"/>
+<rect x="448" y="100" width="100" height="16" rx="2" fill="#f4f6fa"/>
+<text x="498" y="112" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">先登记运行记录</text>
+<rect x="448" y="580" width="64" height="16" rx="2" fill="#f4f6fa"/>
+<text x="480" y="592" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">全部成功</text>
+<rect x="582" y="228" width="76" height="16" rx="2" fill="#f4f6fa"/>
+<text x="620" y="240" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">分析失败时</text>
+<rect x="174" y="324" width="100" height="16" rx="2" fill="#f4f6fa"/>
+<text x="224" y="336" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">任一组采集失败</text>
+<rect x="120" y="583.68" width="100" height="16" rx="2" fill="#f4f6fa"/>
+<text x="170" y="595.68" fill="#55617a" font-size="12" font-weight="500" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">推送未全部成功</text>
+<rect x="320" y="40" width="240" height="48" rx="24" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="440" y="60" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">定时或手动触发</text>
+<text x="440" y="77" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">trigger: schedule | manual</text>
+<rect x="320" y="128" width="240" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="320" y="128" width="240" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="440" y="154" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">解析密钥,构建搜索链</text>
+<text x="440" y="171" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">config.Resolver · BuildSearchChain</text>
+<rect x="320" y="224" width="240" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="320" y="224" width="240" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="440" y="250" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">意图分组</text>
+<text x="440" y="267" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">agent.PlanGroups</text>
+<rect x="680" y="224" width="160" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="680" y="224" width="160" height="56" rx="6" fill="#17202f" stroke="#17202f" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.02" stroke-opacity="0.2"/>
+<text x="760" y="250" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">回退:一主题一组</text>
+<text x="760" y="267" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">singleTopicGroups</text>
+<rect x="320" y="320" width="240" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="320" y="320" width="240" height="56" rx="6" fill="#2456d6" stroke="#2456d6" stroke-width="1" fill-opacity="0.08"/>
+<text x="440" y="346" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">逐组采集(子任务)</text>
+<text x="440" y="363" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">react.Agent · BuildTools</text>
+<rect x="320" y="416" width="240" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="320" y="416" width="240" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="440" y="442" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">合成最终报告</text>
+<text x="440" y="459" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">agent.Synthesize</text>
+<rect x="320" y="512" width="240" height="56" rx="6" fill="#f4f6fa"/>
+<rect x="320" y="512" width="240" height="56" rx="6" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="440" y="538" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">推送到全部目标</text>
+<text x="440" y="555" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">pusher.Push</text>
+<rect x="320" y="608" width="240" height="48" rx="24" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="440" y="628" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">运行成功</text>
+<text x="440" y="645" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">SeenStore.Save · status=success</text>
+<rect x="80" y="608" width="200" height="48" rx="24" fill="#ffffff" stroke="#17202f" stroke-width="1"/>
+<text x="180" y="628" fill="#17202f" font-size="12" font-weight="600" font-family="'IBM Plex Sans', -apple-system, 'BlinkMacSystemFont', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', system-ui, sans-serif" text-anchor="middle">运行失败</text>
+<text x="180" y="645" fill="#55617a" font-size="9" font-family="'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" text-anchor="middle">status=failed</text>
+</svg>

@@ -56,6 +56,21 @@ export default function Console() {
                 </td>
               </tr>
               <tr>
+                <td className="text-[12px] text-ghost">搜索</td>
+                <td>
+                  {cfg.search?.providers.length ? (
+                    cfg.search.providers.map((p, i) => (
+                      <span key={i}>
+                        {i > 0 && <span className="text-ghost"> → </span>}
+                        <span className="mono">{p.type}</span> <span className="text-ghost">@ {p.base_url}</span>
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-bad">未配置(执行时没有联网检索渠道)</span>
+                  )}
+                </td>
+              </tr>
+              <tr>
                 <td className="text-[12px] text-ghost">发送</td>
                 <td>
                   <span className="mono">{cfg.mailer.type}</span>
@@ -73,6 +88,13 @@ export default function Console() {
                 <td className="text-[12px] text-ghost">管理界面</td>
                 <td>
                   {cfg.server.enabled === false ? '已关闭' : '已启用'} <span className="ml-2 mono">{cfg.server.addr}</span>
+                </td>
+              </tr>
+              <tr>
+                <td className="text-[12px] text-ghost">调度时区</td>
+                <td>
+                  <span className="mono">{cfg.runtime?.timezone || '系统本地'}</span>
+                  <span className="ml-3 text-[12px] text-ghost">cron 表达式按该时区解释</span>
                 </td>
               </tr>
               {nexts.map((n, i) => (
@@ -110,7 +132,7 @@ export default function Console() {
           <div className="card p-4">
             <div className="mb-1 text-[13px] font-medium">敏感数据</div>
             <p className="m-0 text-[12.5px] leading-relaxed text-ghost">
-              模型 API Key 与 SMTP 授权码在界面填写后加密入库(AES-256-GCM),数据库密文是唯一来源;
+              模型 API Key、搜索服务 API Key 与 SMTP 授权码在界面填写后加密入库(AES-256-GCM),数据库密文是唯一来源;
               <Link to="settings" className="text-accent no-underline hover:underline"> 前往全局设置 </Link>
               填写。
             </p>

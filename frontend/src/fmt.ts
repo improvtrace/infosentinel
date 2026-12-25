@@ -1,4 +1,4 @@
-// 展示格式化:时间 / 耗时 / 大小。
+// Display formatting: time / duration / size.
 
 export function ftime(s?: string): string {
   if (!s) return '—'
@@ -29,7 +29,7 @@ export function uptime(sec: number): string {
   return `${Math.floor(s / 3600)} 时 ${Math.floor((s % 3600) / 60)} 分`
 }
 
-// triggerLabel 把运行记录的触发方式映射为中文展示。
+// triggerLabel maps a run record's trigger type to a Chinese display label.
 export function triggerLabel(t?: string): string {
   if (t === 'schedule') return '定时'
   if (t === 'manual') return '手动'
