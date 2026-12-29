@@ -1,6 +1,6 @@
 // model.go 是数据库业务配置的模型层:类型定义、校验与查找辅助。
 //
-// 业务配置(topics/targets/subscriptions/llm/mailer/server/storage/search/runtime)全部存于 SQLite,
+// 业务配置(topics/targets/subscriptions/llm/mailer/server/storage/search/runtime/inbound)全部存于 SQLite,
 // 本文件提供运行时结构与校验;内置默认值由 repository/migrate 在迁移时初始化。
 // 采集信息源没有全局配置:五个内置工具常驻,源地址等由主题提示词描述;
 // 搜索服务是采集基础设施(可配置的提供方),不是信息源。
@@ -8,11 +8,13 @@ package repository
 
 import (
 	"fmt"
+	"net/mail"
 	"strings"
 	"time"
 
 	"github.com/robfig/cron/v3"
 
+	"github.com/tomasgdl/infosentinel/backend/pkg/mailbox"
 	"github.com/tomasgdl/infosentinel/backend/pkg/search"
 	"github.com/tomasgdl/infosentinel/backend/pkg/storage"
 )
@@ -45,6 +47,10 @@ type Config struct {
 
 	// Runtime 是运行参数(调度时区等)。
 	Runtime RuntimeConfig `json:"runtime"`
+
+	// Inbound is the reply-driven research feature: the mailbox that receives
+	// replies to pushed reports and the budget of a research run.
+	Inbound InboundConfig `json:"inbound"`
 }
 
 // Finalize 做完整校验(供从数据库组装的配置使用);先归一化历史遗留值。
@@ -52,6 +58,7 @@ func (c *Config) Finalize() error {
 	c.Mailer.normalizeLegacy() // 旧库中的 dryrun 映射为站内信
 	c.Storage.finalize()       // 缺省补 local 与默认分桶参数(兼容无 storage 段的旧库)
 	c.Search.finalize()        // 缺省补默认搜索提供方(兼容无 search 段的旧库)
+	c.Inbound.finalize()       // 缺省补收信端口 / 轮询间隔 / 深研步数(兼容无 inbound 段的旧库)
 	return c.Validate()
 }
 
@@ -166,6 +173,104 @@ type SmtpConfig struct {
 	From string `json:"from"`
 	// SSL 是否使用隐式 TLS;nil 时按端口判断:465 → true,其余 → false(自动尝试 STARTTLS)。
 	SSL *bool `json:"ssl"`
+}
+
+// InboundConfig is the reply-driven research feature: a user replies to a pushed report by email,
+// the reply is received from an IMAP mailbox, researched in depth and answered in the same thread.
+type InboundConfig struct {
+	// Enabled turns the feature on. It requires mailer.type = smtp: only real email can be replied to.
+	Enabled bool `json:"enabled"`
+	// Imap is the mailbox that receives the replies.
+	Imap ImapConfig `json:"imap"`
+	// PollIntervalSec is the interval between inbox polls; 0 means the default.
+	PollIntervalSec int `json:"poll_interval_sec"`
+	// ReplyTo is the address replies should be sent to when it differs from the
+	// sender address; empty means no Reply-To header.
+	ReplyTo string `json:"reply_to,omitempty"`
+	// Research holds the budget of one research run.
+	Research ResearchConfig `json:"research"`
+}
+
+// ImapConfig is an IMAP mailbox used to receive replies.
+type ImapConfig struct {
+	// Host is the IMAP server address, such as imap.qq.com / imap.163.com / imap.gmail.com.
+	Host string `json:"host"`
+	// Port is the IMAP port; 0 means 993 (implicit TLS). 143 usually means STARTTLS, with ssl: false.
+	Port int `json:"port"`
+	// Username is the login name, usually the mailbox address itself.
+	Username string `json:"username"`
+	// SSL selects implicit TLS; nil means auto by port: 993 → true, others → false (STARTTLS).
+	SSL *bool `json:"ssl"`
+}
+
+// MailboxConfig maps the settings and the resolved password to the connection
+// data of the mailbox client.
+func (c ImapConfig) MailboxConfig(password string) mailbox.Config {
+	return mailbox.Config{
+		Host:     c.Host,
+		Port:     c.Port,
+		Username: c.Username,
+		Password: password,
+		SSL:      c.SSL,
+	}
+}
+
+// ResearchConfig is the budget of one reply-driven research run.
+type ResearchConfig struct {
+	// MaxStep is the agent loop budget of one research run; 0 means the default.
+	MaxStep int `json:"max_step"`
+}
+
+// Defaults and bounds of the inbound section.
+const (
+	// DefaultIMAPPort is the IMAP port used when none is configured (implicit TLS).
+	DefaultIMAPPort = 993
+	// DefaultInboundPollIntervalSec is the inbox poll interval used when none is configured.
+	DefaultInboundPollIntervalSec = 60
+	// MinInboundPollIntervalSec is the shortest poll interval accepted.
+	MinInboundPollIntervalSec = 15
+	// DefaultResearchMaxStep is the research step budget used when none is configured.
+	DefaultResearchMaxStep = 30
+	// MaxResearchMaxStep is the largest research step budget accepted.
+	MaxResearchMaxStep = 100
+)
+
+// finalize fills the defaults of the inbound section (old databases have no inbound row at all).
+func (in *InboundConfig) finalize() {
+	if in.Imap.Port == 0 {
+		in.Imap.Port = DefaultIMAPPort
+	}
+	if in.PollIntervalSec == 0 {
+		in.PollIntervalSec = DefaultInboundPollIntervalSec
+	}
+	if in.Research.MaxStep == 0 {
+		in.Research.MaxStep = DefaultResearchMaxStep
+	}
+}
+
+// Validate checks the inbound section; a disabled section is always valid.
+func (in InboundConfig) Validate() error {
+	if !in.Enabled {
+		return nil
+	}
+	if in.Imap.Host == "" || in.Imap.Username == "" {
+		return fmt.Errorf("inbound.imap.host and inbound.imap.username are required when inbound.enabled is set")
+	}
+	if in.Imap.Port < 1 || in.Imap.Port > 65535 {
+		return fmt.Errorf("inbound.imap.port must be a valid port, got %d", in.Imap.Port)
+	}
+	if in.PollIntervalSec < MinInboundPollIntervalSec {
+		return fmt.Errorf("inbound.poll_interval_sec must be >= %d, got %d", MinInboundPollIntervalSec, in.PollIntervalSec)
+	}
+	if in.Research.MaxStep < 1 || in.Research.MaxStep > MaxResearchMaxStep {
+		return fmt.Errorf("inbound.research.max_step must be between 1 and %d, got %d", MaxResearchMaxStep, in.Research.MaxStep)
+	}
+	if in.ReplyTo != "" {
+		if _, err := mail.ParseAddress(in.ReplyTo); err != nil {
+			return fmt.Errorf("inbound.reply_to is not a valid address %q: %w", in.ReplyTo, err)
+		}
+	}
+	return nil
 }
 
 // DefaultSpaceName 是产物空间的缺省空间名(旧库包装与空配置回填时使用)。
@@ -512,6 +617,13 @@ func (c *Config) Validate() error {
 	}
 	if err := c.Search.Validate(); err != nil {
 		return err
+	}
+	if err := c.Inbound.Validate(); err != nil {
+		return err
+	}
+	// Replies exist only for real email: the inbound feature is meaningless in in-app message mode.
+	if c.Inbound.Enabled && c.Mailer.Type != MailerTypeSMTP {
+		return fmt.Errorf("inbound.enabled requires mailer.type to be %q", MailerTypeSMTP)
 	}
 	return c.Runtime.Validate()
 }

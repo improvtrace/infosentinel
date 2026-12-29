@@ -37,8 +37,10 @@ make clean      # 清理 artifacts/(保留 .tests/ 运行数据)
 | `backend/internal/repository/schema` | ent schema:表结构唯一事实源(手写) | 改完执行 `make gen` + `make migrate-diff` |
 | `backend/internal/repository/migrate` | 版本化迁移执行器 + migrations 目录(init.sql 含内置默认配置) | 调整内置默认值直接改 init.sql 后重算 atlas.sum(`migrate-diff -hash`) |
 | `backend/cmd/migrate-diff` | 迁移文件生成工具 | 经 `make migrate-diff NAME=xxx` 调用 |
-| `backend/cmd/infosentinel/provider.go` | 应用组装 Provider(newApp / newCLIApp) | 动态依赖(runner/scheduler)不进静态 wire 图 |
+| `backend/cmd/infosentinel/provider.go` | 应用组装 Provider(newApp / newCLIApp) | 动态依赖(runner/scheduler/inbound)不进静态 wire 图 |
 | `backend/cmd/infosentinel/wire.go` | wire 注入器声明(initApp / initCLI) | 依赖图变更后 `make wire` 重新生成 |
+| `backend/internal/inbound` | 回信收件轮询:拉未读邮件、校验发件人、交给 runner,回信处理后标记已读 | 邮件解析与关联在别处;只拥有轮询循环、发件人白名单与已读标记 |
+| `backend/pkg/mailbox` | IMAP 客户端(接口可替换)+ MIME 解析 + 引用拆分 | 不依赖 internal 包 |
 | `backend/internal/{agent,tools,runner,...}` | 业务编排 | 通过构造参数注入依赖 |
 
 新增表的标准流程:
@@ -95,8 +97,8 @@ npm run build   # tsc --noEmit + vite build
 | `POST /api/targets/{name}/test` | 发送测试邮件 |
 | `GET/POST /api/subscriptions` · `PUT/DELETE /api/subscriptions/{name}` | 订阅 CRUD(名称即订阅身份;`{name, topics[], synthesis, cron, targets[], space}`) |
 | `POST /api/subscriptions/{name}/run` | 手动触发(运行中 409) |
-| `GET /api/settings` · `PUT /api/settings/{llm\|mailer\|server\|storage}` | 全局设置(请求体可附带 `secret` 字段,随保存一并加密落库,对应分区密钥 `llm.api_key` / `smtp.password`;storage 段另附 `secrets` 表(`{空间名: 密码}`,加密为 `storage.<空间名>.password`)。旧库扁平 storage JSON 由 `Finalize()` 包装为 `spaces[]`) |
-| `POST /api/settings/llm/test` · `POST /api/settings/mailer/test` | 测试模型 / 发送器配置(表单值,不落库) |
+| `GET /api/settings` · `PUT /api/settings/{llm\|mailer\|server\|storage\|search\|runtime\|inbound}` | 全局设置(请求体可附带 `secret` 字段,随保存一并加密落库,对应分区密钥 `llm.api_key` / `smtp.password` / `imap.password`;storage 段另附 `secrets` 表(`{空间名: 密码}`,加密为 `storage.<空间名>.password`)。旧库扁平 storage JSON 由 `Finalize()` 包装为 `spaces[]`) |
+| `POST /api/settings/llm/test` · `POST /api/settings/mailer/test` · `POST /api/settings/search/test` · `POST /api/settings/inbound/test` | 测试模型 / 发送器 / 搜索服务 / 收信邮箱配置(表单值,不落库) |
 | `GET /api/secrets` · `DELETE /api/secrets/{name}` | 密钥名称 / 删除 |
 | `POST /api/apply` | 手动重载配置并重建调度 |
 | `GET /api/runs?subscription=&limit=` · `GET /api/runs/{id}` | 运行历史(subscription_runs 表持久化;记录含 `artifacts[]` 产物 DSN) |
@@ -124,8 +126,11 @@ make test    # go test -race ./...
 - `repository`:配置模型校验表驱动(`model_test.go`);`migrate`:迁移执行与目录完整性(`migrate_test.go`)
 - `crypto`:往返加解密、错误主密钥、缺少主密钥
 - `logger`:文本日志格式(时间 级别 消息 key=value)与级别
-- `tools`:采集工具用 httptest mock;`runner`:并发守卫
-- `agent`:系统/合成提示词组装锚点、标题正文拆分、单份报告短路;`render`:Markdown 转换、HTML 片段直通与防护
+- `tools`:采集工具用 httptest mock;`runner`:并发守卫、回信任务(`reply_test.go`:用假发信替代 SMTP)、启动预检
+- `mailbox`:MIME 解析(base64 / quoted-printable / GBK / 纯 HTML)、引用拆分(各邮箱客户端的分隔格式)
+- `inbound`:收信轮询(假邮箱):发件人校验、不碰无关邮件、处理后才标记已读、停机取消
+- `pusher`:出站邮件的线程头(Message-ID / In-Reply-To / References)与运行记录 ID 的编解码
+- `agent`:系统/合成提示词组装锚点、标题正文拆分、单份报告短路、深研提示词;`render`:Markdown 转换、HTML 片段直通与防护
 - 不依赖外网与真实密钥
 
 ## 部署与运维

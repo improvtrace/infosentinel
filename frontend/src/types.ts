@@ -68,6 +68,26 @@ export interface MailerConfig {
   smtp: SmtpConfig
 }
 
+export interface ImapConfig {
+  host: string
+  port: number // 0 = 993(隐式 TLS)
+  username: string
+  ssl: boolean | null // null = 按端口判断
+}
+
+export interface ResearchConfig {
+  max_step: number // 单次回信深研的 agent 步数上限
+}
+
+// 邮件回信深研:轮询 IMAP 收件箱,对推送邮件的回信做深入调研并在同一会话回信
+export interface InboundConfig {
+  enabled: boolean
+  imap: ImapConfig
+  poll_interval_sec: number
+  reply_to?: string // 回信接收地址;空 = 回到发件人地址
+  research: ResearchConfig
+}
+
 export interface StorageSFTP {
   host: string
   port: number
@@ -124,6 +144,7 @@ export interface Settings {
   storage: StorageConfig
   search: SearchConfig
   runtime: RuntimeConfig
+  inbound: InboundConfig
 }
 
 // 启动预检的一项结果:ok 与 skipped 都为 false 表示未通过
@@ -193,6 +214,7 @@ export interface Config {
   storage: StorageConfig
   search: SearchConfig
   runtime: RuntimeConfig
+  inbound: InboundConfig
 }
 
 // 合成提示词默认值(与后端 repository.DefaultSynthesis 保持一致,新建订阅时预填)

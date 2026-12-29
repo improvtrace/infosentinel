@@ -85,6 +85,21 @@ export default function Console() {
                 </td>
               </tr>
               <tr>
+                <td className="text-[12px] text-ghost">收信</td>
+                <td>
+                  {cfg.inbound?.enabled ? (
+                    <>
+                      <span className="mono">{cfg.inbound.imap.host}:{cfg.inbound.imap.port}</span>
+                      <span className="ml-2 text-[12px] text-ghost">
+                        每 {cfg.inbound.poll_interval_sec} 秒轮询一次回信,深研步数上限 {cfg.inbound.research?.max_step}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-ghost">未启用(报告邮件不能回信追问)</span>
+                  )}
+                </td>
+              </tr>
+              <tr>
                 <td className="text-[12px] text-ghost">管理界面</td>
                 <td>
                   {cfg.server.enabled === false ? '已关闭' : '已启用'} <span className="ml-2 mono">{cfg.server.addr}</span>
@@ -132,7 +147,7 @@ export default function Console() {
           <div className="card p-4">
             <div className="mb-1 text-[13px] font-medium">敏感数据</div>
             <p className="m-0 text-[12.5px] leading-relaxed text-ghost">
-              模型 API Key、搜索服务 API Key 与 SMTP 授权码在界面填写后加密入库(AES-256-GCM),数据库密文是唯一来源;
+              模型 API Key、搜索服务 API Key、SMTP 授权码与 IMAP 授权码在界面填写后加密入库(AES-256-GCM),数据库密文是唯一来源;
               <Link to="settings" className="text-accent no-underline hover:underline"> 前往全局设置 </Link>
               填写。
             </p>

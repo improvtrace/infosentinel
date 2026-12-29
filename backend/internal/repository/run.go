@@ -20,6 +20,9 @@ const (
 const (
 	RunTriggerSchedule = "schedule" // 定时调度触发
 	RunTriggerManual   = "manual"   // Web 界面手动触发
+	// RunTriggerReply marks a run that was triggered by an email reply to a pushed report
+	// (reply-driven deep research).
+	RunTriggerReply = "reply"
 )
 
 // RunRecord 是一条订阅运行记录。

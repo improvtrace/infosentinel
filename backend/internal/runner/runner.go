@@ -30,6 +30,10 @@ type Runner struct {
 	stateDir string // 去重状态目录(引导配置),每个主题一个 <topic>.json
 	log      *klog.Helper
 
+	// sendReply delivers the answer to an email reply; tests replace it. nil
+	// means the built-in sender.
+	sendReply replySender
+
 	mu      sync.Mutex
 	running map[string]struct{} // 正在执行的订阅与主题键(防并发守卫)
 }
@@ -98,39 +102,50 @@ func recordCtx() (context.Context, context.CancelFunc) {
 func (r *Runner) RecordedJob(sub repository.Subscription, runs repository.RunRepository, trigger string) func(ctx context.Context) error {
 	return func(ctx context.Context) error {
 		return r.withSlot(slotKeys(sub), func() error {
-			start := time.Now()
-			var runID int64
-			if runs != nil {
-				rctx, cancel := recordCtx()
-				id, err := runs.StartRun(rctx, sub.Name, trigger)
-				cancel()
-				if err != nil {
-					r.log.Warnw("run record start failed, execution unaffected",
-						"subscription", sub.Name, "error", err)
-				} else {
-					runID = id
-				}
-			}
-			digest, artifacts, err := r.RunTask(ctx, sub)
-			if runs != nil && runID > 0 {
-				// 独立 context 收尾:运行 ctx 可能已取消/超时
-				result := repository.RunResult{Artifacts: artifacts, Duration: time.Since(start)}
-				if err != nil {
-					result.Err = runError(err)
-				} else if digest != nil {
-					result.Subject, result.Body = digest.Subject, digest.Body
-				}
-				rctx, cancel := recordCtx()
-				ferr := runs.FinishRun(rctx, runID, result)
-				cancel()
-				if ferr != nil {
-					r.log.Warnw("run record finish failed",
-						"subscription", sub.Name, "error", ferr)
-				}
-			}
-			return err
+			return r.recorded(ctx, sub.Name, trigger, runs, func(ctx context.Context, runID int64) (*agent.Digest, []string, error) {
+				// The Message-ID encodes the record, so a reply to the report can be matched to it.
+				return r.RunTask(ctx, sub, pusher.MintMessageID(runID, r.cfg.Mailer.Smtp.From))
+			})
 		})
 	}
+}
+
+// recorded runs fn with a run record around it and returns fn's error. The
+// record is read and written with a detached context, so a cancelled run still
+// closes its record instead of leaving a stale running row. fn receives the ID
+// of the record, or 0 when there is none.
+func (r *Runner) recorded(ctx context.Context, subscription, trigger string, runs repository.RunRepository, fn func(ctx context.Context, runID int64) (*agent.Digest, []string, error)) error {
+	start := time.Now()
+	var runID int64
+	if runs != nil {
+		rctx, cancel := recordCtx()
+		id, err := runs.StartRun(rctx, subscription, trigger)
+		cancel()
+		if err != nil {
+			r.log.Warnw("run record start failed, execution unaffected",
+				"subscription", subscription, "error", err)
+		} else {
+			runID = id
+		}
+	}
+	digest, artifacts, err := fn(ctx, runID)
+	if runs != nil && runID > 0 {
+		// 独立 context 收尾:运行 ctx 可能已取消/超时
+		result := repository.RunResult{Artifacts: artifacts, Duration: time.Since(start)}
+		if err != nil {
+			result.Err = runError(err)
+		} else if digest != nil {
+			result.Subject, result.Body = digest.Subject, digest.Body
+		}
+		rctx, cancel := recordCtx()
+		ferr := runs.FinishRun(rctx, runID, result)
+		cancel()
+		if ferr != nil {
+			r.log.Warnw("run record finish failed",
+				"subscription", subscription, "error", ferr)
+		}
+	}
+	return err
 }
 
 // runError 转译运行失败的记录文案:运行被取消/超时时给出可读原因。
@@ -154,7 +169,8 @@ func slotKeys(sub repository.Subscription) []string {
 
 // RunTask 执行一个订阅:整体意图分组 → 逐组采集 → 合成 → 推送到全部目标,
 // 返回最终报告与写入的产物路径(DSN 列表)。
-func (r *Runner) RunTask(ctx context.Context, sub repository.Subscription) (*agent.Digest, []string, error) {
+// messageID 是出站邮件的 Message-ID;为空时由邮件通道生成(没有运行记录的执行,如 CLI)。
+func (r *Runner) RunTask(ctx context.Context, sub repository.Subscription, messageID string) (*agent.Digest, []string, error) {
 	start := time.Now()
 
 	apiKey, err := r.secrets.LLMAPIKey(ctx)
@@ -268,6 +284,8 @@ func (r *Runner) RunTask(ctx context.Context, sub repository.Subscription) (*age
 			Subscription: sub.Name,
 			Subject:      digest.Subject,
 			Body:         digest.Body,
+			MessageID:    messageID,
+			ReplyTo:      r.replyTo(),
 		})
 		if err != nil {
 			pushErrs = append(pushErrs, fmt.Errorf("推送到 %q: %w", ref, err))

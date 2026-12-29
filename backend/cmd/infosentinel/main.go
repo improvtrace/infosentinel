@@ -225,8 +225,9 @@ func run(cfg *repository.Config, boot *config.Bootstrap, secrets *config.Resolve
 	r := runner.New(cfg, secrets, spaces, boot.StateDir, lg)
 	var failed []string
 	for _, s := range subs {
-		// Task duration is capped by agent steps × the per-request model timeout; no extra timeout is imposed on the whole run
-		if _, _, err := r.RunTask(context.Background(), s); err != nil {
+		// Task duration is capped by agent steps × the per-request model timeout; no extra timeout is imposed on the whole run.
+		// A CLI run leaves no run record, so its mails get a Message-ID that no reply can be matched to.
+		if _, _, err := r.RunTask(context.Background(), s, ""); err != nil {
 			lg.Warnw("subscription run failed", "subscription", s.Name, "error", err)
 			failed = append(failed, s.Name)
 		}

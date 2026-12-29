@@ -5,7 +5,7 @@
 | | 位置 | 内容 | 修改方式 |
 |---|---|---|---|
 | 引导配置 | `config.yaml`(安装后为 `<PREFIX>/config/config.yaml`) | `database.path`、`log.path`、`log.level`、`storage.base_dir`、`state_dir` | 编辑文件后重启 |
-| 业务配置 | SQLite(`database.path`) | topics / targets / subscriptions / llm / mailer / server / storage | **Web 管理界面**,保存即生效 |
+| 业务配置 | SQLite(`database.path`) | topics / targets / subscriptions / llm / mailer / server / storage / search / runtime / inbound | **Web 管理界面**,保存即生效 |
 
 分层原则:**引导配置只放部署路径,业务配置只放业务语义**。
 业务配置不读环境变量,Web 界面是唯一修改入口;唯一的例外是加密主密钥
@@ -41,10 +41,10 @@ RSS 地址、筛选阈值等直接写在主题 prompt 里、经工具参数传�
 | 工具 | 参数 | 内置默认 |
 |---|---|---|
 | `fetch_rss` | `url`(RSS/Atom 源地址) | 时间窗 48h,单次 ≤15 条 |
-| `fetch_webpage` | `url`(网页地址) | 正文截断 4000 字符 |
+| `fetch_webpage` | `url`(网页地址)、`max_chars`(可选) | 正文截断 4000 字符;`max_chars` 最高 20000,供深读长文 |
 | `fetch_hackernews` | `min_points` / `top_n`(可选) | 50 分 / 15 条 |
 | `fetch_github_trending` | `language`(可选) | 前 10 个仓库 |
-| `search_web` | `query`、`time_range`(d/w/m) | 区域 cn-zh,≤8 条 |
+| `search_web` | `query`、`time_range`(d/w/m/a) | 区域 cn-zh,≤8 条;`a` 不限时间,查背景资料时用 |
 
 采集通用参数(HTTP 超时 20s、URL 去重保留 7 天等)为
 `backend/pkg/tools` 的内置常量,不提供配置。
@@ -90,6 +90,35 @@ API Key 不在模型配置里:在「配置 → 全局设置」中填写并加密
 > 历史版本的投递类型值 `dryrun` 已更名为 `站内信`;升级后首次加载配置时自动归一化,无需手工处理。
 > SMTP 授权码不在发送配置里:在「配置 → 全局设置」中填写并加密保存(名称 `smtp.password`)。
 
+### inbound — 收信(邮件回信深研)
+
+收到推送邮件后,直接在原邮件会话里回信并写明想深入了解什么:InfoSentinel 轮询收件箱,
+把回信关联到它所回答的那份报告,围绕你关注的内容做一次深入调研,再在同一会话里回信。
+回信开头复述你的问题,正文是调研报告;对调研回信再次回信可以继续追问。
+
+| 字段 | 默认值 | 说明 |
+|---|---|---|
+| `enabled` | `false` | 开关。启用要求投递类型为 `smtp`:站内信模式没有真实邮件可回 |
+| `imap.host` / `port` / `username` | — / 993 / — | 收信邮箱(IMAP);启用时 host 与 username 必填 |
+| `imap.ssl` | 按端口 | 993 隐式 TLS;143 配 `false`(STARTTLS)。服务器不支持 STARTTLS 时拒绝登录,不发送明文密码 |
+| `poll_interval_sec` | 60 | 收件箱轮询间隔(秒,最少 15) |
+| `reply_to` | — | 回信接收地址;仅当收信邮箱与发件邮箱不同时填写,报告邮件会带上 `Reply-To` |
+| `research.max_step` | 30 | 一封回信的调研步数上限(1–100);越大调研越深,耗时与花费也越高 |
+
+规则:
+
+- **谁能触发**:只处理发件地址等于某个 email 推送目标收件人的回信;其他来信保持未读、不做任何处理。
+  收信邮箱可以就是你自己收报告的邮箱,无关邮件的已读状态不会被改动。
+- **关联方式**:只认回信的 `In-Reply-To`,且必须对应 InfoSentinel 发出的某封邮件;关联不上的来信忽略。
+  升级前发出的旧报告邮件没有 `Message-ID` 编码,对它们的回信无法关联(重新推送一份即可)。
+- **处理时机**:调研完成(成功或失败)后才把回信标记为已读;服务中途重启时未完成的回信在下次启动后重新处理。
+- **记录**:调研在原订阅的运行历史里新增一条触发方式为「回信」的记录,含你的提问与报告;
+  订阅关联了产物空间时同时归档一份。
+- **空回信**:没有写任何内容的回信,按「对整份报告做进一步调研」处理。
+- **不支持**:POP3;已禁用密码登录的邮箱(如 Microsoft 365)。QQ 邮箱的 IMAP 要求客户端先发送 ID 命令,已内置处理。
+
+> IMAP 授权码不在收信配置里:在「配置 → 全局设置 → 收信」中填写并加密保存(名称 `imap.password`)。
+
 ### storage — 产物空间(可配置多个)
 
 `spaces[]` 为产物空间列表,可同时配置多个;订阅按 `name` 引用其中一个,站内信报告
@@ -116,13 +145,14 @@ SFTP/FTP 登录密码在「配置 → 全局设置」逐空间填写并加密保
 
 ## 敏感数据(加密存储)
 
-三处敏感数据在 Web 界面「配置 → 全局设置」填写,数据库中以 **AES-256-GCM 密文**保存,
+以下敏感数据在 Web 界面「配置 → 全局设置」填写,数据库中以 **AES-256-GCM 密文**保存,
 **数据库密文是唯一来源**(不读环境变量):
 
 | 名称 | 用途 | 何时必需 |
 |---|---|---|
 | `llm.api_key` | 模型 API Key | 运行订阅必需 |
 | `smtp.password` | SMTP 密码/授权码 | `mailer.type=smtp` 必需 |
+| `imap.password` | 收信邮箱的 IMAP 密码/授权码 | `inbound.enabled` 时必需 |
 | `storage.<空间名>.password` | 逐空间 SFTP/FTP 登录密码 | 空间走 sftp/ftp 且用密码登录时(缺失回退旧版 `storage.password`) |
 
 - 启用加密存储需设置主密钥:`INFOSENTINEL_ENCRYPT_KEY=<任意强随机串>`

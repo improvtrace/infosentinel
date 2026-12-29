@@ -33,6 +33,7 @@ export function uptime(sec: number): string {
 export function triggerLabel(t?: string): string {
   if (t === 'schedule') return '定时'
   if (t === 'manual') return '手动'
+  if (t === 'reply') return '回信'
   return t ?? '—'
 }
 

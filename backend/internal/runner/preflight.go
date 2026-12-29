@@ -5,12 +5,14 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/cloudwego/eino/schema"
 
 	"github.com/tomasgdl/infosentinel/backend/internal/agent"
 	"github.com/tomasgdl/infosentinel/backend/internal/config"
+	"github.com/tomasgdl/infosentinel/backend/pkg/mailbox"
 	"github.com/tomasgdl/infosentinel/backend/pkg/search"
 )
 
@@ -51,14 +53,15 @@ func (r *PreflightReport) HasProblem() bool {
 
 // 预检项名称。
 const (
-	CheckLLM    = "模型服务"
-	CheckSearch = "搜索服务"
+	CheckLLM     = "模型服务"
+	CheckSearch  = "搜索服务"
+	CheckInbound = "收信邮箱"
 )
 
 // preflightTimeout 限制预检总时长:预检在启动后执行,不应长时间占用。
 const preflightTimeout = 20 * time.Second
 
-// Preflight 检查模型服务与各搜索提供方的连通性,每项发一次最小请求。
+// Preflight 检查模型服务、各搜索提供方与收信邮箱的连通性,每项发一次最小请求。
 // 已配置的必须可达;未配置的标记为跳过。
 func (r *Runner) Preflight(ctx context.Context) *PreflightReport {
 	ctx, cancel := context.WithTimeout(ctx, preflightTimeout)
@@ -67,7 +70,30 @@ func (r *Runner) Preflight(ctx context.Context) *PreflightReport {
 	report := &PreflightReport{At: time.Now(), Checks: []Check{}}
 	report.Checks = append(report.Checks, r.checkLLM(ctx))
 	report.Checks = append(report.Checks, r.checkSearch(ctx)...)
+	report.Checks = append(report.Checks, r.checkInbound(ctx))
 	return report
+}
+
+// checkInbound logs into the mailbox that receives replies. The feature being
+// off, or its authorization code missing, counts as skipped rather than failed.
+func (r *Runner) checkInbound(ctx context.Context) Check {
+	if !r.cfg.Inbound.Enabled {
+		return skipped(CheckInbound, "未启用收信")
+	}
+	password, err := r.secrets.IMAPPassword(ctx, "", false)
+	if err != nil {
+		return Check{Name: CheckInbound, Message: "解析授权码失败: " + err.Error()}
+	}
+	if password == "" {
+		return skipped(CheckInbound, "未配置 IMAP 授权码")
+	}
+
+	start := time.Now()
+	unseen, err := mailbox.Check(ctx, r.cfg.Inbound.Imap.MailboxConfig(password))
+	if err != nil {
+		return failed(CheckInbound, err, start)
+	}
+	return Check{Name: CheckInbound, OK: true, Message: fmt.Sprintf("连通正常,未读 %d 封", unseen), Duration: elapsed(start)}
 }
 
 // checkLLM 用一次最小对话请求验证模型配置与密钥。

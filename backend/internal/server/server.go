@@ -59,6 +59,9 @@ type Deps struct {
 	// TestMailer tests the mailer config with the form values (not persisted): sends a test
 	// email / writes a test artifact.
 	TestMailer func(ctx context.Context, cfg repository.MailerConfig, password, to string) (string, error)
+	// TestInbound tests the inbound settings with the form values (not persisted): logs
+	// into the mailbox that receives replies.
+	TestInbound func(ctx context.Context, cfg repository.InboundConfig, password string) (string, error)
 	// Apply reloads the config from the database and rebuilds the scheduler.
 	Apply func() error
 	// Repo is the config store (including run records).
@@ -105,6 +108,7 @@ func New(d Deps, addr string) *khttp.Server {
 	api.POST("/settings/llm/test", s.llmTestPost)
 	api.POST("/settings/mailer/test", s.mailerTestPost)
 	api.POST("/settings/search/test", s.searchTestPost)
+	api.POST("/settings/inbound/test", s.inboundTestPost)
 	api.GET("/secrets", s.listSecrets)
 	api.DELETE("/secrets/{name}", s.deleteSecret)
 	api.POST("/apply", s.applyPost)
@@ -541,7 +545,7 @@ func (s *Server) getSettings(ctx khttp.Context) error {
 	secrets, _ := s.d.Repo.ListSecrets(ctx)
 	return writeJSON(ctx, http.StatusOK, map[string]any{
 		"llm": cfg.LLM, "mailer": cfg.Mailer, "server": cfg.Server, "storage": cfg.Storage,
-		"search": cfg.Search, "runtime": cfg.Runtime,
+		"search": cfg.Search, "runtime": cfg.Runtime, "inbound": cfg.Inbound,
 		"secrets": secrets,
 	})
 }
@@ -636,6 +640,20 @@ func (s *Server) putSettings(ctx khttp.Context) error {
 		}
 		cur.Runtime = in
 		persist = func() error { return s.d.Repo.PutSetting(ctx, "runtime", in) }
+	case "inbound":
+		var in struct {
+			repository.InboundConfig
+			// Secret is the authorization code of the mailbox (when non-empty it is
+			// encrypted and persisted as imap.password); when left empty the stored
+			// code is left untouched.
+			Secret string `json:"secret"`
+		}
+		if err := decode(ctx.Request(), &in); err != nil {
+			return apiError(ctx, http.StatusBadRequest, err)
+		}
+		cur.Inbound = in.InboundConfig
+		secretName, secret = config.NameIMAPPassword, in.Secret
+		persist = func() error { return s.d.Repo.PutSetting(ctx, "inbound", in.InboundConfig) }
 	default:
 		return apiError(ctx, http.StatusNotFound, fmt.Errorf("unknown settings section %q", section))
 	}
@@ -704,6 +722,27 @@ func (s *Server) mailerTestPost(ctx khttp.Context) error {
 		return apiError(ctx, http.StatusServiceUnavailable, fmt.Errorf("mailer test unavailable"))
 	}
 	msg, err := s.d.TestMailer(ctx, in.Config, in.Secret, in.To)
+	if err != nil {
+		return writeJSON(ctx, http.StatusOK, map[string]any{"ok": false, "message": err.Error()})
+	}
+	return writeJSON(ctx, http.StatusOK, map[string]any{"ok": true, "message": msg})
+}
+
+// inboundTestPost logs into the mailbox that receives replies, with the inbound
+// settings from the form. secret is the authorization code entered in the form
+// (when empty the stored ciphertext is used).
+func (s *Server) inboundTestPost(ctx khttp.Context) error {
+	var in struct {
+		Config repository.InboundConfig `json:"config"`
+		Secret string                   `json:"secret"`
+	}
+	if err := decode(ctx.Request(), &in); err != nil {
+		return apiError(ctx, http.StatusBadRequest, err)
+	}
+	if s.d.TestInbound == nil {
+		return apiError(ctx, http.StatusServiceUnavailable, fmt.Errorf("inbound test unavailable"))
+	}
+	msg, err := s.d.TestInbound(ctx, in.Config, in.Secret)
 	if err != nil {
 		return writeJSON(ctx, http.StatusOK, map[string]any{"ok": false, "message": err.Error()})
 	}

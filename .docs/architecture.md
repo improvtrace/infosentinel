@@ -21,6 +21,7 @@ backend/internal/repository/migrate   版本化迁移执行器 + migrations 目�
 SQLite(.tests/data/infosentinel.db)
 
 业务编排:cmd → runner → agent(Eino)/ tools / pusher / scheduler / artifact(产物空间)
+回信深研:inbound(收件轮询)→ runner.ReplyJob → agent.Research → pusher(线程回信);pkg/mailbox 负责 IMAP 与 MIME
 横切能力:crypto(加密) · logger(kratos log) · storage(产物存储驱动) · render(HTML 渲染)
 ```
 
@@ -51,7 +52,7 @@ config.yaml ──► *config.Bootstrap ──┬─► logger(*klog.Helper, cle
   `make wire` 生成 `wire_gen.go`:
   - `initApp(cfgPath)` → serve 常驻应用(kratos app)
   - `initCLI(cfgPath)` → run / list / migrate 所需依赖(cliApp:Boot/Data/Log/Secrets)
-- **动态依赖不进静态图**:runner / scheduler / pusher / agent 随数据库配置重建
+- **动态依赖不进静态图**:runner / scheduler / pusher / agent / inbound(收信组件)随数据库配置重建
   (Web 界面保存 → `Apply()` 热生效),由 `newApp` 内的闭包按需构建
 - **wire CLI 兼容**:wire v0.6.0 锁定的 x/tools 与 Go 1.26 不兼容,
   经 `hack/tools/tools.go` 以模块依赖引入并升级 x/tools(`go run` 从当前模块解析)
@@ -67,15 +68,16 @@ config.yaml(引导)                      Web 界面(frontend)
         └──► 内置默认配置(init 迁移 SQL)  └──► Apply():重载配置并重建调度(热生效)
 ```
 
-- **业务配置表**:`topics` / `targets` / `subscriptions` / `settings`(llm/mailer/server/storage 四段 JSON);
+- **业务配置表**:`topics` / `targets` / `subscriptions` / `settings`(llm/mailer/server/storage/search/runtime/inbound 各一段 JSON);
   订阅以名称为唯一标识,与主题多对多、与产物空间一对一:`{name, topics[], synthesis, cron, targets[], space}`;
-  产物空间(storage 段)可同时配置多个 `spaces[]`(local/sftp/ftp),订阅按名引用其一(空 = 不写产物空间)
+  产物空间(storage 段)可同时配置多个 `spaces[]`(local/sftp/ftp),订阅按名引用其一(空 = 不写产物空间);
+  设置行是整段 JSON,新增子结构不需要迁移(inbound 段在旧库中缺失时按默认值回填)
 - **内置默认配置**:由 init 迁移 SQL 写入(`migrations/20261111070119_init.sql`
   的种子数据段:内置主题/订阅、mailbox 推送目标、llm/mailer/server/storage 全局设置),
   是内置默认值的唯一来源;去重状态目录等部署路径由引导配置 `config.yaml` 提供,
   站内信报告写入产物空间(见 artifact);`migrate` 子命令同样生效
 - **敏感数据表**:`secrets` —— value 为 AES-256-GCM 密文(`v1:` 前缀),明文不落库;
-  名称约定 `llm.api_key` / `smtp.password` / `storage.<空间名>.password`(SFTP/FTP 逐空间密码,
+  名称约定 `llm.api_key` / `smtp.password` / `imap.password` / `storage.<空间名>.password`(SFTP/FTP 逐空间密码,
   缺失时回退旧版全局 `storage.password`)。
   数据库密文是唯一来源(不读环境变量),主密钥为引导层环境变量 `INFOSENTINEL_ENCRYPT_KEY`;
   旧库中 `mailer.type=dryrun` 在 `Finalize()` 归一化为 `站内信`,旧库单空间扁平 storage JSON
@@ -141,6 +143,27 @@ ent 标准版本化迁移(Atlas 引擎),schema 与迁移同源:
    运行记录收尾写入标题/正文/产物 DSN 列表
 8. **埋点**:`sub_run_done(topic,duration,status,targets)`、`group_run_done(group,...)`、
    `api_request(method,path,code,duration)`
+
+## 邮件回信深研的执行流程
+
+用户回复一封推送邮件 → 收信 → 关联原报告 → 深入调研 → 在同一会话回信。
+
+1. **出站可关联**:每封 SMTP 报告带 `Message-ID`(`<infosentinel.run.<运行记录ID>.<随机串>@<发件域名>>`,
+   `pusher.MintMessageID`),回信时由它找回原报告;启用收信且配置了 `reply_to` 时另带 `Reply-To`
+2. **收信轮询** `internal/inbound`:按 `inbound.poll_interval_sec` 轮询 IMAP 收件箱(`pkg/mailbox`,
+   每次调用新建会话;QQ 邮箱要求的 IMAP ID 命令已内置),单 worker 顺序处理。
+   只拉取本进程没看过的未读邮件;发件人不在 email 推送目标收件人中、或是本服务自己发出的邮件,一律忽略并保持未读
+   ——收件箱可能是用户自己的邮箱,无关邮件的已读状态不改动
+3. **解析** `mailbox.Parse`:解码主题与发件人、按 charset 解码正文(含 GBK),`SplitQuoted` 把用户新写的内容
+   与引用的旧邮件分开(QQ / 网易 / Outlook / Gmail / Apple Mail 的分隔格式)
+4. **关联** `runner.ReplyJob`:只认 `In-Reply-To` 里的运行记录 ID,记录不存在或未成功的回信直接丢弃;
+   之后与订阅运行一样占并发槽位(阻止配置热重载)、写运行记录(触发方式 `reply`,归到原订阅)
+5. **调研** `agent.Research`:以「回信内容 + 引用片段 + 原报告全文(转纯文本)」为输入,单 Agent 多步检索
+   (步数上限 `inbound.research.max_step`),复用五个采集工具与搜索链,去重状态只在内存中
+6. **回信** `pusher`:`Re:` 主题 + `In-Reply-To` / `References`,正文开头复述用户提问,再接调研报告;
+   回信自身的 `Message-ID` 也编码了它的运行记录,所以再次回信可以继续追问。订阅关联了产物空间时同时归档
+7. **已读标记**:调研结束后(成功或失败)才把回信标记为已读;失败已记入运行记录,不会无限重试。
+   停机时被取消的调研不标记已读,下次启动后重新处理
 
 ## Agent 内部执行流程(单个主题组的一轮采集)
 
@@ -213,10 +236,12 @@ backend/internal/
     migrate/                版本化迁移执行器(atlas Executor)+ init.sql 内置默认配置
       migrations/           <时间戳>_<描述>.sql + atlas.sum(内嵌,不可手改)
   config/                   引导配置(Bootstrap:数据库/日志/产物根目录)+ 密钥解析
-  agent/ runner/            采集编排(Eino)与订阅执行
-  pusher/ scheduler/        推送与调度
+  agent/ runner/            采集编排(Eino)、深研 Agent 与订阅执行(含回信任务 reply.go)
+  inbound/                  回信收件轮询(发件人白名单、已读标记、单 worker)
+  pusher/ scheduler/        推送(含线程头)与调度
   artifact/                 产物空间(分桶 + 保留策略,驱动为 pkg/storage)
 backend/pkg/
+  mailbox/                  IMAP 客户端 + MIME 解析 + 引用拆分(不依赖 internal)
   tools/ crypto/ logger/    通用能力(采集工具 / 加密 / 日志)
   storage/ render/          产物存储驱动(local/sftp/ftp)· 报告正文 → 独立 HTML 文档渲染
 hack/                       gen / wire / migrate-diff / build / test / package / deploy

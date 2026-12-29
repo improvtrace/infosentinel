@@ -15,6 +15,7 @@ const (
 	settingStorage = "storage"
 	settingSearch  = "search"
 	settingRuntime = "runtime"
+	settingInbound = "inbound"
 )
 
 // LoadConfig 实现 repository.ConfigRepository:从各表组装完整配置并校验。
@@ -29,6 +30,7 @@ func (d *Data) LoadConfig(ctx context.Context) (*repository.Config, error) {
 		settingStorage: &cfg.Storage,
 		settingSearch:  &cfg.Search,
 		settingRuntime: &cfg.Runtime,
+		settingInbound: &cfg.Inbound,
 	} {
 		err := d.GetSetting(ctx, key, dst)
 		if err != nil && err != repository.ErrNotFound {

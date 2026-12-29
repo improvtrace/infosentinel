@@ -20,6 +20,7 @@ import (
 	"github.com/tomasgdl/infosentinel/backend/internal/agent"
 	"github.com/tomasgdl/infosentinel/backend/internal/artifact"
 	"github.com/tomasgdl/infosentinel/backend/internal/config"
+	"github.com/tomasgdl/infosentinel/backend/internal/inbound"
 	"github.com/tomasgdl/infosentinel/backend/internal/pusher"
 	"github.com/tomasgdl/infosentinel/backend/internal/repository"
 	"github.com/tomasgdl/infosentinel/backend/internal/repository/data"
@@ -27,6 +28,7 @@ import (
 	"github.com/tomasgdl/infosentinel/backend/internal/scheduler"
 	"github.com/tomasgdl/infosentinel/backend/internal/server"
 	"github.com/tomasgdl/infosentinel/backend/pkg/crypto"
+	"github.com/tomasgdl/infosentinel/backend/pkg/mailbox"
 	"github.com/tomasgdl/infosentinel/backend/pkg/search"
 )
 
@@ -112,6 +114,7 @@ func newApp(
 		curArts    = arts
 		curRun     = runner.New(cfg, secrets, arts, boot.StateDir, lg)
 		sched      *scheduler.Scheduler
+		curInbound *inbound.Receiver // 收信组件;未启用收信时为 nil(随配置热重载重建)
 		runCtx     context.Context
 		cancelRuns context.CancelFunc
 		// manualRuns 登记手动触发的在跑任务:运行 context 挂在应用生命周期上,
@@ -188,6 +191,43 @@ func newApp(
 		}
 	}
 
+	// startInbound builds and starts the reply receiver from the config; with
+	// the feature off there is nothing to run and nil is returned.
+	startInbound := func(c *repository.Config, rn *runner.Runner) (*inbound.Receiver, error) {
+		if !c.Inbound.Enabled {
+			return nil, nil
+		}
+		rcv, err := inbound.New(inbound.Options{
+			Cfg:     c,
+			Secrets: secrets,
+			Handle: func(ctx context.Context, msg mailbox.Message) error {
+				return rn.ReplyJob(msg, repo)(ctx)
+			},
+			Log: lg,
+		})
+		if err != nil {
+			return nil, err
+		}
+		rcv.Start()
+		lg.Infow("inbound receiver started",
+			"mailbox", c.Inbound.Imap.Username,
+			"poll_interval_sec", c.Inbound.PollIntervalSec)
+		return rcv, nil
+	}
+
+	// stopInbound stops a receiver and waits for it, within a bound: a reply
+	// being researched is cancelled and left for the next start.
+	stopInbound := func(rcv *inbound.Receiver) {
+		if rcv == nil {
+			return
+		}
+		select {
+		case <-rcv.Stop().Done():
+		case <-time.After(inboundStopTimeout):
+			lg.Warnw("inbound receiver did not stop in time", "timeout", inboundStopTimeout.String())
+		}
+	}
+
 	// stopManualRuns 取消手动触发的在跑任务并等待收尾(运行记录以"已取消"落库)。
 	// 等待有上限:停机超时到了进程就会退出,这里只保证不早于调度器停止
 	stopManualRuns := func() {
@@ -211,6 +251,13 @@ func newApp(
 	sched = s0
 	lg.Infow("scheduler started", "subscriptions", len(cfg.Subscriptions))
 	logNexts(nexts)
+
+	rcv0, err := startInbound(cfg, curRun)
+	if err != nil {
+		stopScheduler()
+		return nil, nil, fmt.Errorf("start inbound receiver: %w", err)
+	}
+	curInbound = rcv0
 
 	// 监听地址取当前生效配置(来自数据库);变更后需重启进程生效
 	addr := cfg.Server.Addr
@@ -382,6 +429,25 @@ func newApp(
 			}
 			return res.Detail, nil
 		},
+		TestInbound: func(ctx context.Context, icfg repository.InboundConfig, password string) (string, error) {
+			// The form may be tested before the feature is switched on, so the
+			// fields are checked here rather than through the config validation.
+			if icfg.Imap.Host == "" || icfg.Imap.Username == "" {
+				return "", fmt.Errorf("imap host and username are required")
+			}
+			// Requests carry a one-second deadline: the test runs detached, with a bound of its own.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inboundTestTimeout)
+			defer cancel()
+			pass, err := secrets.IMAPPassword(ctx, password, true)
+			if err != nil {
+				return "", err
+			}
+			unseen, err := mailbox.Check(ctx, icfg.Imap.MailboxConfig(pass))
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("收信邮箱连接正常,未读 %d 封", unseen), nil
+		},
 		Apply: func() error {
 			mu.Lock()
 			busy := curRun.AnyRunning()
@@ -400,24 +466,32 @@ func newApp(
 			}
 			mu.Lock()
 			old := sched
+			oldInbound := curInbound
 			mu.Unlock()
 			if old != nil {
 				<-old.Stop().Done() // 等待运行中的任务结束
 			}
+			stopInbound(oldInbound)
 			rn := runner.New(c, secrets, arts, boot.StateDir, lg)
 			newS, nx, err := startScheduler(c, rn)
 			if err != nil {
+				return err
+			}
+			newInbound, err := startInbound(c, rn)
+			if err != nil {
+				<-newS.Stop().Done()
 				return err
 			}
 			// 构建期间可能有任务开始:替换前再确认一次
 			mu.Lock()
 			busy = curRun.AnyRunning()
 			if !busy {
-				curCfg, curRun, curArts, sched = c, rn, arts, newS
+				curCfg, curRun, curArts, sched, curInbound = c, rn, arts, newS, newInbound
 			}
 			mu.Unlock()
 			if busy {
 				<-newS.Stop().Done()
+				stopInbound(newInbound)
 				return errSubscriptionsBusy()
 			}
 			lg.Infow("config reloaded, scheduler rebuilt", "subscriptions", len(c.Subscriptions))
@@ -434,6 +508,7 @@ func newApp(
 		kratos.Version(version),
 		kratos.Logger(lg.Logger()),
 		kratos.AfterStop(func(context.Context) error {
+			stopInbound(curInbound) // 先停收信,不再有新的回信任务进入
 			stopScheduler()
 			stopManualRuns()
 			lg.Infow("server stopped")
@@ -461,6 +536,10 @@ const (
 	manualRunStopTimeout = 20 * time.Second
 	// searchTestTimeout 是设置页搜索连通性测试的单次上限。
 	searchTestTimeout = 15 * time.Second
+	// inboundTestTimeout bounds the settings-page test of the reply mailbox.
+	inboundTestTimeout = 15 * time.Second
+	// inboundStopTimeout is how long shutdown waits for the reply receiver to stop.
+	inboundStopTimeout = 20 * time.Second
 )
 
 // checkMasterKey 在库中存在加密数据时要求主密钥已设置。

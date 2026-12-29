@@ -23,6 +23,9 @@ const (
 	HTTPTimeoutSec = 10
 	// MaxBodyChars is the number of characters at which a single web page body is truncated.
 	MaxBodyChars = 4000
+	// MaxBodyCharsLimit is the largest body a caller of fetch_webpage may ask for
+	// with max_chars, for reading a long article in depth.
+	MaxBodyCharsLimit = 20000
 	// DedupDays is the number of days URL dedup state is retained; once exceeded,
 	// a URL is allowed to appear again.
 	DedupDays = 7

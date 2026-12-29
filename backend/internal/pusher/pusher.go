@@ -6,7 +6,11 @@ package pusher
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
+	netmail "net/mail"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,6 +26,19 @@ type Message struct {
 	Subscription string // 产生该报告的订阅名,用于日志与产物命名
 	Subject      string // 标题(不含通道前缀)
 	Body         string // 报告正文(Markdown 或 HTML 片段,推送前统一渲染为完整 HTML 文档)
+
+	// MessageID is the RFC 5322 msg-id of this message, angle brackets included.
+	// The caller sets a value it can recognise in a later reply (the runner encodes
+	// the run record ID in it); when empty a random one is generated.
+	MessageID string
+	// ReplyTo is the address replies to this message should be sent to. Empty
+	// means no Reply-To header, so replies go to the sender address.
+	ReplyTo string
+	// InReplyTo is the msg-id of the message this one answers, and References
+	// lists the msg-ids of the thread before it. Both are set only when
+	// answering inside an existing thread.
+	InReplyTo  string
+	References string
 }
 
 // Result 是一次推送的结果:描述文案与产物 DSN 列表(写了产物的模式非空:
@@ -150,8 +167,109 @@ func (p *EmailPusher) buildMessage(msg *Message) *mail.Message {
 	m.SetHeader("To", p.To)
 	m.SetHeader("Subject", p.applyPrefix(msg.Subject))
 	m.SetDateHeader("Date", time.Now())
+	setMessageID(m, msg.MessageID, p.Smtp.From)
+	if msg.ReplyTo != "" {
+		m.SetHeader("Reply-To", msg.ReplyTo)
+	}
+	if msg.InReplyTo != "" {
+		m.SetHeader("In-Reply-To", msg.InReplyTo)
+	}
+	if msg.References != "" {
+		m.SetHeader("References", msg.References)
+	}
 	m.SetBody("text/html; charset=utf-8", render.EmailHTML(p.applyPrefix(msg.Subject), msg.Body, time.Now()))
 	return m
+}
+
+// fallbackMsgIDDomain is used for Message-ID when the sender address has no domain part.
+const fallbackMsgIDDomain = "infosentinel.local"
+
+// runIDPrefix starts the left side of every Message-ID that encodes a run record.
+const runIDPrefix = "infosentinel.run."
+
+// MintMessageID returns the Message-ID for an outgoing mail. When the mail
+// belongs to a run record (runID > 0) the record ID is encoded in it, so a
+// later reply can be matched back to the mail it answers; a mail without a
+// record gets a random ID that matches nothing.
+func MintMessageID(runID int64, from string) string {
+	domain := msgIDDomain(from)
+	if runID <= 0 {
+		return fmt.Sprintf("<infosentinel.%s@%s>", nonce(), domain)
+	}
+	return fmt.Sprintf("<%s%d.%s@%s>", runIDPrefix, runID, nonce(), domain)
+}
+
+// RunIDFromMessageID returns the run record ID encoded by MintMessageID, and
+// whether the ID carries one. Any other form of Message-ID gives false.
+func RunIDFromMessageID(msgID string) (int64, bool) {
+	left, _, found := strings.Cut(strings.TrimPrefix(strings.TrimSpace(msgID), "<"), "@")
+	if !found {
+		return 0, false
+	}
+	if !strings.HasPrefix(left, runIDPrefix) {
+		return 0, false
+	}
+	number, _, found := strings.Cut(strings.TrimPrefix(left, runIDPrefix), ".")
+	if !found {
+		return 0, false
+	}
+	runID, err := strconv.ParseInt(number, 10, 64)
+	if err != nil || runID <= 0 {
+		return 0, false
+	}
+	return runID, true
+}
+
+// setMessageID writes the Message-ID header. Every outgoing message carries one:
+// mail providers treat a missing Message-ID as a spam signal, and it is what
+// lets a later reply be matched back to the message that started the thread.
+func setMessageID(m *mail.Message, id, from string) {
+	if id = normalizeMsgID(id); id == "" {
+		id = MintMessageID(0, from)
+	}
+	m.SetHeader("Message-ID", id)
+}
+
+// normalizeMsgID trims whitespace and adds the angle brackets when missing, so
+// a caller may pass either form. It returns an empty string for an empty input.
+func normalizeMsgID(id string) string {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ""
+	}
+	if !strings.HasPrefix(id, "<") {
+		id = "<" + id
+	}
+	if !strings.HasSuffix(id, ">") {
+		id += ">"
+	}
+	return id
+}
+
+// nonce returns a random hex string for the unpredictable part of a Message-ID.
+func nonce() string {
+	var buf [8]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		// crypto/rand never fails on the supported platforms; a time-based
+		// value keeps the ID unique if it ever does.
+		return strconv.FormatInt(time.Now().UnixNano(), 16)
+	}
+	return hex.EncodeToString(buf[:])
+}
+
+// msgIDDomain returns the domain of a sender address in lower case, or the
+// fallback domain when the address has no domain part. Display-name forms
+// such as "Bot <bot@example.com>" are accepted.
+func msgIDDomain(from string) string {
+	if addr, err := netmail.ParseAddress(strings.TrimSpace(from)); err == nil {
+		from = addr.Address
+	}
+	_, domain, found := strings.Cut(from, "@")
+	domain = strings.ToLower(strings.TrimSpace(domain))
+	if !found || domain == "" {
+		return fallbackMsgIDDomain
+	}
+	return domain
 }
 
 // writeArtifact 将报告渲染为 HTML 写入订阅关联的产物空间:

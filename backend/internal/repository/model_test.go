@@ -233,3 +233,93 @@ func TestDefaultSynthesisWithin200Chars(t *testing.T) {
 		t.Errorf("默认合成提示词 %d 字,超出 200 字上限", n)
 	}
 }
+
+// smtpConfig returns a valid config whose mailer really sends email: the
+// precondition of the reply-driven research feature.
+func smtpConfig() *Config {
+	cfg := validConfig()
+	cfg.Mailer = MailerConfig{
+		Type: MailerTypeSMTP,
+		Smtp: SmtpConfig{Host: "smtp.example.com", From: "bot@example.com"},
+	}
+	return cfg
+}
+
+// enabledInbound returns a valid enabled inbound section.
+func enabledInbound() InboundConfig {
+	return InboundConfig{
+		Enabled:         true,
+		Imap:            ImapConfig{Host: "imap.example.com", Username: "bot@example.com"},
+		PollIntervalSec: DefaultInboundPollIntervalSec,
+		Research:        ResearchConfig{MaxStep: DefaultResearchMaxStep},
+	}
+}
+
+func TestValidateInboundEnabled(t *testing.T) {
+	cfg := smtpConfig()
+	cfg.Inbound = enabledInbound()
+	cfg.Inbound.ReplyTo = "replies@example.com"
+	if err := cfg.Finalize(); err != nil {
+		t.Fatalf("valid inbound config should pass: %v", err)
+	}
+}
+
+func TestValidateInboundDisabledIgnoresFields(t *testing.T) {
+	// The mailer is in in-app message mode and the stored fields are garbage:
+	// a disabled section is always valid, so old or half-filled rows load fine.
+	cfg := validConfig()
+	cfg.Inbound = InboundConfig{
+		Imap:            ImapConfig{Port: -1},
+		PollIntervalSec: -5,
+		ReplyTo:         "not an address",
+	}
+	if err := cfg.Finalize(); err != nil {
+		t.Fatalf("disabled inbound section should pass: %v", err)
+	}
+}
+
+func TestValidateInboundErrors(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*Config)
+		want   string
+	}{
+		{"missing host", func(c *Config) { c.Inbound.Imap.Host = "" }, "inbound.imap.host"},
+		{"missing username", func(c *Config) { c.Inbound.Imap.Username = "" }, "inbound.imap.username"},
+		{"invalid port", func(c *Config) { c.Inbound.Imap.Port = 70000 }, "inbound.imap.port"},
+		{"poll interval too short", func(c *Config) { c.Inbound.PollIntervalSec = 5 }, "inbound.poll_interval_sec"},
+		{"max step out of range", func(c *Config) { c.Inbound.Research.MaxStep = MaxResearchMaxStep + 1 }, "inbound.research.max_step"},
+		{"invalid reply_to", func(c *Config) { c.Inbound.ReplyTo = "not an address" }, "inbound.reply_to"},
+		{"in-app message mode", func(c *Config) { c.Mailer.Type = MailerTypeInbox }, "inbound.enabled requires mailer.type"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := smtpConfig()
+			cfg.Inbound = enabledInbound()
+			tc.mutate(cfg)
+			err := cfg.Finalize()
+			if err == nil {
+				t.Fatalf("expected a validation error, got none")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error %q does not contain %q", err.Error(), tc.want)
+			}
+		})
+	}
+}
+
+func TestFinalizeFillsInboundDefaults(t *testing.T) {
+	// An old database has no inbound row at all: the zero value must load with defaults.
+	cfg := validConfig()
+	cfg.Inbound = InboundConfig{}
+	if err := cfg.Finalize(); err != nil {
+		t.Fatalf("empty inbound section should pass: %v", err)
+	}
+	in := cfg.Inbound
+	if in.Enabled {
+		t.Errorf("inbound should stay disabled by default")
+	}
+	if in.Imap.Port != DefaultIMAPPort || in.PollIntervalSec != DefaultInboundPollIntervalSec || in.Research.MaxStep != DefaultResearchMaxStep {
+		t.Errorf("defaults not filled: %+v", in)
+	}
+}

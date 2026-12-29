@@ -156,3 +156,42 @@ func TestSearchAPIKeyName(t *testing.T) {
 		t.Errorf("SearchAPIKeyName() = %q,期望 %q", got, want)
 	}
 }
+
+func TestIMAPPassword(t *testing.T) {
+	t.Run("stored value", func(t *testing.T) {
+		r := NewResolver(newFakeSecrets(map[string]string{NameIMAPPassword: "stored"}))
+		got, err := r.IMAPPassword(t.Context(), "", true)
+		if err != nil {
+			t.Fatalf("should not fail: %v", err)
+		}
+		if got != "stored" {
+			t.Errorf("IMAPPassword() = %q, want %q", got, "stored")
+		}
+	})
+
+	t.Run("override wins", func(t *testing.T) {
+		r := NewResolver(nil)
+		got, err := r.IMAPPassword(t.Context(), "form value", false)
+		if err != nil {
+			t.Fatalf("should not fail: %v", err)
+		}
+		if got != "form value" {
+			t.Errorf("IMAPPassword() = %q, want the override", got)
+		}
+	})
+
+	t.Run("missing and required", func(t *testing.T) {
+		r := NewResolver(newFakeSecrets(map[string]string{}))
+		if _, err := r.IMAPPassword(t.Context(), "", true); !errors.Is(err, ErrNotConfigured) {
+			t.Errorf("expected ErrNotConfigured, got %v", err)
+		}
+	})
+
+	t.Run("missing and optional", func(t *testing.T) {
+		r := NewResolver(newFakeSecrets(map[string]string{}))
+		got, err := r.IMAPPassword(t.Context(), "", false)
+		if err != nil || got != "" {
+			t.Errorf("IMAPPassword() = %q, %v; want empty value and no error", got, err)
+		}
+	})
+}

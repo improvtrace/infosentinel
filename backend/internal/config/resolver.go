@@ -14,6 +14,8 @@ import (
 const (
 	NameLLMAPIKey    = "llm.api_key"
 	NameSMTPPassword = "smtp.password"
+	// NameIMAPPassword is the password / authorization code of the mailbox that receives replies.
+	NameIMAPPassword = "imap.password"
 	// NameStoragePassword 是旧版单产物空间时代的登录密码名;仍作为
 	// 逐空间密码缺失时的回退(升级后无需重新录入密码)。
 	NameStoragePassword = "storage.password"
@@ -34,6 +36,7 @@ func SearchAPIKeyName(providerType string) string {
 // 约定名称:
 //   - llm.api_key                模型 API Key
 //   - smtp.password              SMTP 授权码
+//   - imap.password              收信邮箱(回信深研)的 IMAP 密码/授权码
 //   - storage.<space>.password   某产物空间的 SFTP/FTP 登录密码(回退 storage.password)
 //   - search.<type>.api_key      某搜索服务提供方的密钥(与模型服务同主机时回退 llm.api_key)
 //
@@ -59,6 +62,13 @@ func (r *Resolver) LLMAPIKey(ctx context.Context) (string, error) {
 // SMTPPassword 返回 SMTP 密码/授权码(数据库密文)。
 func (r *Resolver) SMTPPassword(ctx context.Context) (string, error) {
 	return r.ResolveWith(ctx, NameSMTPPassword, "SMTP 密码/授权码", "", true)
+}
+
+// IMAPPassword returns the password / authorization code of the mailbox that
+// receives replies. required is false when the caller only probes (the feature
+// may be disabled or the password not entered yet).
+func (r *Resolver) IMAPPassword(ctx context.Context, override string, required bool) (string, error) {
+	return r.ResolveWith(ctx, NameIMAPPassword, "IMAP 密码/授权码", override, required)
 }
 
 // StoragePassword 返回某产物空间的 SFTP/FTP 登录密码:override → 逐空间密文 →

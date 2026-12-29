@@ -4,6 +4,8 @@ import { IconKey, IconTrash } from '../../components/icons'
 import { Section } from '../../components/ui'
 import { useToast } from '../../components/Toast'
 import type {
+  ImapConfig,
+  InboundConfig,
   MutationResult,
   SearchProviderConfig,
   Settings as SettingsT,
@@ -19,6 +21,7 @@ type Section = keyof SettingsT
 
 const LLM_KEY = 'llm.api_key'
 const SMTP_KEY = 'smtp.password'
+const IMAP_KEY = 'imap.password'
 
 const SECTION_LABEL: Record<Section, string> = {
   llm: '模型',
@@ -27,6 +30,17 @@ const SECTION_LABEL: Record<Section, string> = {
   storage: '产物空间',
   search: '搜索服务',
   runtime: '运行参数',
+  inbound: '收信',
+}
+
+// INBOUND_DEFAULTS mirrors the backend defaults of the inbound section; it fills
+// the form when a database has no such row yet.
+const INBOUND_DEFAULTS: InboundConfig = {
+  enabled: false,
+  imap: { host: '', port: 993, username: '', ssl: null },
+  poll_interval_sec: 60,
+  reply_to: '',
+  research: { max_step: 30 },
 }
 
 // spacePasswordName matches config.SpacePasswordName in the backend: the password name for each space.
@@ -71,6 +85,7 @@ export default function Settings() {
   const [secrets, setSecrets] = useState<string[]>([])
   const [llmKey, setLlmKey] = useState('')
   const [smtpPass, setSmtpPass] = useState('')
+  const [imapPass, setImapPass] = useState('')
   const [searchKey, setSearchKey] = useState('')
   const [spacePasses, setSpacePasses] = useState<Record<string, string>>({})
   const [testTo, setTestTo] = useState('')
@@ -86,6 +101,7 @@ export default function Settings() {
           llm: { ...r.llm, thinking: r.llm.thinking || THINKING_DEFAULT },
           search: r.search ?? { providers: [] },
           runtime: r.runtime ?? {},
+          inbound: r.inbound ?? INBOUND_DEFAULTS,
         })
         setSecrets(r.secrets ?? [])
       })
@@ -113,6 +129,10 @@ export default function Settings() {
         body.secret = smtpPass
         submittedPasswords = [smtpPass]
       }
+      if (section === 'inbound' && imapPass.trim() !== '') {
+        body.secret = imapPass
+        submittedPasswords = [imapPass]
+      }
       if (section === 'search' && searchKey.trim() !== '') {
         body.secret = searchKey
         submittedPasswords = [searchKey]
@@ -133,6 +153,7 @@ export default function Settings() {
       if (submittedPasswords.length > 0) {
         if (section === 'llm') setLlmKey('')
         if (section === 'mailer') setSmtpPass('')
+        if (section === 'inbound') setImapPass('')
         if (section === 'search') setSearchKey('')
         if (section === 'storage') setSpacePasses({})
         load() // 刷新"已配置"徽标
@@ -147,7 +168,7 @@ export default function Settings() {
   }
 
   // test 用表单当前值做同步测试(不落库):表单密钥非空时优先使用,空则回退已保存密钥
-  const test = async (kind: 'llm' | 'mailer' | 'search') => {
+  const test = async (kind: 'llm' | 'mailer' | 'search' | 'inbound') => {
     if (!s) return
     setTesting(kind)
     try {
@@ -156,7 +177,9 @@ export default function Settings() {
           ? { config: s.llm, secret: llmKey }
           : kind === 'search'
             ? { config: s.search, secret: searchKey }
-            : { config: s.mailer, secret: smtpPass, to: testTo.trim() }
+            : kind === 'inbound'
+              ? { config: s.inbound, secret: imapPass }
+              : { config: s.mailer, secret: smtpPass, to: testTo.trim() }
       const r = await post<TestResult>(`/api/settings/${kind}/test`, body)
       if (r.ok) toast.ok(r.message)
       else toast.err(r.message)
@@ -207,6 +230,12 @@ export default function Settings() {
       <p className="field-hint">输入后随下方保存按钮一并加密保存;留空则保持已保存值</p>
     </>
   )
+
+  // ---- 收信(邮件回信深研)表单 ----
+  const updateInbound = (patch: Partial<InboundConfig>) =>
+    setS((prev) => (prev ? { ...prev, inbound: { ...prev.inbound, ...patch } } : prev))
+  const updateImap = (patch: Partial<ImapConfig>) =>
+    setS((prev) => (prev ? { ...prev, inbound: { ...prev.inbound, imap: { ...prev.inbound.imap, ...patch } } } : prev))
 
   // ---- 产物空间列表编辑 ----
   const updateSpace = (i: number, patch: Partial<StorageSpace>) => {
@@ -579,6 +608,126 @@ export default function Settings() {
             <span className="text-[12px] text-slate-400 self-center">
               用当前表单值同步测试:站内信写入测试产物,邮件真实发送;授权码留空时使用已保存密钥
             </span>
+          </div>
+        </div>
+      </Section>
+
+      <Section title="收信(邮件回信深研)">
+        <div className="card p-5">
+          <div className="flex items-start gap-2 text-[13px]">
+            <input
+              id="inbound-enabled"
+              type="checkbox"
+              className="check mt-0.5"
+              checked={s.inbound.enabled}
+              onChange={(e) => updateInbound({ enabled: e.target.checked })}
+            />
+            <div>
+              <label htmlFor="inbound-enabled" className="cursor-pointer">启用邮件回信深研</label>
+              <p className="mt-1 mb-0 text-[12px] leading-relaxed text-ghost">
+                收到推送邮件后,在原邮件会话里回信并写明想深入了解什么;InfoSentinel 轮询收件箱,
+                围绕你关注的内容深入调研,再在同一会话中回信。只处理推送目标收件人发来的回信。
+              </p>
+            </div>
+          </div>
+          {s.inbound.enabled && s.mailer.type !== 'smtp' && (
+            <p className="mt-3 text-[12.5px] text-bad">
+              当前投递类型为站内信,没有真实邮件可回:请先在「发送」中切换为邮件,再启用收信
+            </p>
+          )}
+
+          <div className="mt-4 grid md:grid-cols-2 gap-x-5 border-t border-line pt-4">
+            <div>
+              <label className="field-label" htmlFor="inbound-host">IMAP Host</label>
+              <input
+                id="inbound-host"
+                className="input"
+                placeholder="imap.qq.com"
+                value={s.inbound.imap.host}
+                onChange={(e) => updateImap({ host: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="inbound-port">IMAP 端口(993 隐式 TLS / 143 STARTTLS)</label>
+              <input
+                id="inbound-port"
+                className="input"
+                type="number"
+                value={s.inbound.imap.port}
+                onChange={(e) => updateImap({ port: Number(e.target.value) })}
+              />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="inbound-username">IMAP 用户名</label>
+              <input
+                id="inbound-username"
+                className="input"
+                placeholder="通常是收信邮箱本身"
+                value={s.inbound.imap.username}
+                onChange={(e) => updateImap({ username: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="inbound-ssl">IMAP 隐式 TLS(ssl)</label>
+              <select
+                id="inbound-ssl"
+                className="input"
+                value={s.inbound.imap.ssl === null || s.inbound.imap.ssl === undefined ? 'auto' : String(s.inbound.imap.ssl)}
+                onChange={(e) => {
+                  const v = e.target.value
+                  updateImap({ ssl: v === 'auto' ? null : v === 'true' })
+                }}
+              >
+                <option value="auto">自动(按端口判断)</option>
+                <option value="true">true</option>
+                <option value="false">false</option>
+              </select>
+            </div>
+            <div>
+              <label className="field-label" htmlFor="inbound-poll">轮询间隔(秒,最少 15)</label>
+              <input
+                id="inbound-poll"
+                className="input"
+                type="number"
+                value={s.inbound.poll_interval_sec}
+                onChange={(e) => updateInbound({ poll_interval_sec: Number(e.target.value) })}
+              />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="inbound-max-step">深研步数上限</label>
+              <input
+                id="inbound-max-step"
+                className="input"
+                type="number"
+                value={s.inbound.research.max_step}
+                onChange={(e) => updateInbound({ research: { max_step: Number(e.target.value) } })}
+              />
+              <p className="field-hint">一封回信最多允许模型调用多少步工具(搜索 / 深读);越大调研越深,耗时与花费也越高</p>
+            </div>
+          </div>
+
+          <div className="mt-4">
+            <label className="field-label" htmlFor="inbound-reply-to">回信接收地址(可选)</label>
+            <input
+              id="inbound-reply-to"
+              className="input max-w-sm"
+              placeholder="留空则回到发件人地址"
+              value={s.inbound.reply_to ?? ''}
+              onChange={(e) => updateInbound({ reply_to: e.target.value })}
+            />
+            <p className="field-hint">仅当收信邮箱与发件邮箱不同时填写:报告邮件会带上 Reply-To,让回信发到这个地址</p>
+          </div>
+
+          <div className="mt-4">{secretRow(IMAP_KEY, 'IMAP 密码/授权码', '邮箱 IMAP 授权码', imapPass, setImapPass)}</div>
+
+          <div className="mt-5 flex gap-2 items-center flex-wrap">
+            <button className="btn" disabled={saving === 'inbound'} onClick={() => save('inbound')}>
+              保存收信设置
+            </button>
+            <button className="btn btn-ghost" disabled={testing === 'inbound'} onClick={() => test('inbound')}>
+              {testing === 'inbound' ? '测试中…' : '测试'}
+            </button>
+            <span className="text-[12px] text-slate-400 self-center">用当前表单值登录收件箱(不保存);授权码留空时使用已保存密钥</span>
           </div>
         </div>
       </Section>

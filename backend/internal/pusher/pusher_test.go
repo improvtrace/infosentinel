@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/mail.v2"
 
 	"github.com/tomasgdl/infosentinel/backend/internal/artifact"
 	"github.com/tomasgdl/infosentinel/backend/internal/repository"
@@ -252,6 +255,151 @@ func TestBuildMessage(t *testing.T) {
 	if !strings.Contains(buf.String(), "<!DOCTYPE html>") {
 		t.Error("正文应为渲染后的完整 HTML 文档")
 	}
+}
+
+func TestBuildMessageThreadHeaders(t *testing.T) {
+	p := &EmailPusher{
+		To:   "me@example.com",
+		Smtp: repository.SmtpConfig{From: "no-reply@example.com"},
+	}
+	m := p.buildMessage(&Message{
+		Subject:    "Re: 今日看点",
+		Body:       "<p>正文</p>",
+		MessageID:  "<infosentinel.run.7.ab12@qq.com>",
+		ReplyTo:    "replies@example.com",
+		InReplyTo:  "<client-id@example.com>",
+		References: "<root@qq.com> <client-id@example.com>",
+	})
+
+	want := map[string]string{
+		"Message-ID":  "<infosentinel.run.7.ab12@qq.com>",
+		"Reply-To":    "replies@example.com",
+		"In-Reply-To": "<client-id@example.com>",
+		"References":  "<root@qq.com> <client-id@example.com>",
+	}
+	for field, want := range want {
+		got := m.GetHeader(field)
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s = %q, want %q", field, got, want)
+		}
+	}
+
+	// The written form carries the headers verbatim, so a client threading the
+	// reply sees exactly these values.
+	raw := writeMIME(t, m)
+	for _, line := range []string{
+		"Message-ID: <infosentinel.run.7.ab12@qq.com>",
+		"In-Reply-To: <client-id@example.com>",
+		"References: <root@qq.com> <client-id@example.com>",
+		"Reply-To: replies@example.com",
+	} {
+		if !strings.Contains(raw, line) {
+			t.Errorf("MIME output lacks %q", line)
+		}
+	}
+}
+
+func TestBuildMessageThreadHeadersAbsent(t *testing.T) {
+	// A plain report has no thread headers; only the Message-ID is always present.
+	p := &EmailPusher{To: "me@example.com", Smtp: repository.SmtpConfig{From: "no-reply@example.com"}}
+	m := p.buildMessage(&Message{Subject: "今日看点", Body: "正文"})
+	for _, field := range []string{"Reply-To", "In-Reply-To", "References"} {
+		if got := m.GetHeader(field); len(got) != 0 {
+			t.Errorf("%s should be absent, got %q", field, got)
+		}
+	}
+	if got := m.GetHeader("Message-ID"); len(got) != 1 {
+		t.Errorf("Message-ID should always be set, got %q", got)
+	}
+}
+
+func TestBuildMessageMessageID(t *testing.T) {
+	cases := []struct {
+		name string
+		id   string
+		from string
+		want string // exact value, or a regexp when wrapped in ^...$
+	}{
+		{"empty generates one in the sender domain", "", "bot@qq.com", `^<infosentinel\.[0-9a-f]{16}@qq\.com>$`},
+		{"display name form uses the address domain", "", "Bot <bot@qq.com>", `^<infosentinel\.[0-9a-f]{16}@qq\.com>$`},
+		{"sender without domain uses the fallback", "", "bot", `^<infosentinel\.[0-9a-f]{16}@infosentinel\.local>$`},
+		{"given id is kept", "<infosentinel.run.5.ab@qq.com>", "bot@qq.com", "<infosentinel.run.5.ab@qq.com>"},
+		{"given id without brackets is wrapped", "run.5@qq.com", "bot@qq.com", "<run.5@qq.com>"},
+		{"given id is trimmed", "  <run.5@qq.com> ", "bot@qq.com", "<run.5@qq.com>"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &EmailPusher{To: "me@example.com", Smtp: repository.SmtpConfig{From: tc.from}}
+			got := p.buildMessage(&Message{Subject: "s", Body: "b", MessageID: tc.id}).GetHeader("Message-ID")
+			if len(got) != 1 {
+				t.Fatalf("Message-ID = %q, want exactly one value", got)
+			}
+			if strings.HasPrefix(tc.want, "^") {
+				if !regexp.MustCompile(tc.want).MatchString(got[0]) {
+					t.Errorf("Message-ID = %q, want match %s", got[0], tc.want)
+				}
+				return
+			}
+			if got[0] != tc.want {
+				t.Errorf("Message-ID = %q, want %q", got[0], tc.want)
+			}
+		})
+	}
+}
+
+func TestGeneratedMessageIDIsUnique(t *testing.T) {
+	first := MintMessageID(0, "bot@qq.com")
+	for range 20 {
+		if again := MintMessageID(0, "bot@qq.com"); again == first {
+			t.Fatalf("generated Message-ID repeated: %q", first)
+		}
+	}
+}
+
+func TestRunMessageIDRoundTrip(t *testing.T) {
+	for _, runID := range []int64{1, 42, 9999999999} {
+		id := MintMessageID(runID, "Bot <bot@qq.com>")
+		if !regexp.MustCompile(`^<infosentinel\.run\.\d+\.[0-9a-f]{16}@qq\.com>$`).MatchString(id) {
+			t.Errorf("MintMessageID(%d) = %q, want the run form", runID, id)
+		}
+		got, ok := RunIDFromMessageID(id)
+		if !ok || got != runID {
+			t.Errorf("RunIDFromMessageID(%q) = %d, %v; want %d, true", id, got, ok, runID)
+		}
+	}
+	// A mail without a run record must not match: nothing could answer it.
+	if _, ok := RunIDFromMessageID(MintMessageID(0, "bot@qq.com")); ok {
+		t.Error("a random Message-ID should not decode to a run record")
+	}
+}
+
+func TestRunIDFromMessageIDOtherForms(t *testing.T) {
+	cases := map[string]bool{
+		"<infosentinel.run.7.ab12@qq.com>": true,
+		" infosentinel.run.7.ab12@qq.com ": true, // brackets optional, spaces tolerated
+		"<client.123@mail.gmail.com>":      false,
+		"<infosentinel.other.7@qq.com>":    false,
+		"<infosentinel.run.x.ab@qq.com>":   false,
+		"<infosentinel.run.0.ab@qq.com>":   false, // run IDs start at 1
+		"<infosentinel.run.7@qq.com>":      false, // no nonce part
+		"":                                 false,
+		"<infosentinel.run.7.ab>":          false, // no domain
+	}
+	for in, want := range cases {
+		if _, ok := RunIDFromMessageID(in); ok != want {
+			t.Errorf("RunIDFromMessageID(%q) matched = %v, want %v", in, ok, want)
+		}
+	}
+}
+
+// writeMIME renders a message to its MIME text for header and body assertions.
+func writeMIME(t *testing.T, m *mail.Message) string {
+	t.Helper()
+	var buf bytes.Buffer
+	if _, err := m.WriteTo(&buf); err != nil {
+		t.Fatalf("WriteTo: %v", err)
+	}
+	return buf.String()
 }
 
 func TestSMTPSSLPolicy(t *testing.T) {
