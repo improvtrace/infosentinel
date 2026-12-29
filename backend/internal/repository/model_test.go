@@ -80,9 +80,7 @@ func TestValidateErrors(t *testing.T) {
 		{"llm 缺 model", func(c *Config) { c.LLM.Model = "" }, "llm.model"},
 		{"llm 超时非正数", func(c *Config) { c.LLM.TimeoutSec = 0 }, "timeout_sec"},
 		{"llm 步数非正数", func(c *Config) { c.LLM.MaxStep = 0 }, "max_step"},
-		{"llm 非法思考模式", func(c *Config) { c.LLM.Thinking = "maybe" }, "llm.thinking"},
-		{"llm 非法 effort", func(c *Config) { c.LLM.Thinking = ThinkingEnabled; c.LLM.ReasoningEffort = "ultra" }, "reasoning_effort"},
-		{"effort 未开启思考", func(c *Config) { c.LLM.ReasoningEffort = "low" }, "thinking 为"},
+		{"llm 非法 effort", func(c *Config) { c.LLM.ReasoningEffort = "ultra" }, "reasoning_effort"},
 		{"搜索提供方类型非法", func(c *Config) {
 			c.Search.Providers = []SearchProviderConfig{{Type: "bingo", BaseURL: "https://search.example.com"}}
 		}, "仅支持 deepseek"},
@@ -262,24 +260,44 @@ func TestValidateRejectsProviderNames(t *testing.T) {
 	}
 }
 
-func TestValidateThinking(t *testing.T) {
+func TestValidateReasoningEffort(t *testing.T) {
 	cases := []struct {
-		name     string
-		thinking string
-		effort   string
+		name   string
+		effort string
 	}{
-		{"未配置", "", ""},
-		{"显式关闭", ThinkingDisabled, ""},
-		{"开启并指定投入", ThinkingEnabled, "high"},
+		{"未配置", ""},
+		{"低强度", EffortLow},
+		{"默认强度", DefaultReasoningEffort},
+		{"最高强度", EffortMax},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			llm := validConfig().LLM
-			llm.Thinking, llm.ReasoningEffort = tc.thinking, tc.effort
-			if err := llm.ValidateThinking(); err != nil {
+			llm.ReasoningEffort = tc.effort
+			if err := llm.ValidateReasoningEffort(); err != nil {
 				t.Errorf("应通过校验,得到 %v", err)
 			}
 		})
+	}
+}
+
+func TestFillReasoningEffortDefault(t *testing.T) {
+	// 旧库的 llm 段没有 reasoning_effort 字段:加载时补默认值
+	cfg := validConfig()
+	cfg.LLM.ReasoningEffort = ""
+	if err := cfg.Finalize(); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+	if cfg.LLM.ReasoningEffort != DefaultReasoningEffort {
+		t.Errorf("reasoning_effort = %q, want %q", cfg.LLM.ReasoningEffort, DefaultReasoningEffort)
+	}
+	// 显式配置保持原样
+	cfg.LLM.ReasoningEffort = EffortLow
+	if err := cfg.Finalize(); err != nil {
+		t.Fatalf("Finalize: %v", err)
+	}
+	if cfg.LLM.ReasoningEffort != EffortLow {
+		t.Errorf("reasoning_effort = %q, want %q", cfg.LLM.ReasoningEffort, EffortLow)
 	}
 }
 

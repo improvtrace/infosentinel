@@ -48,11 +48,9 @@ export interface RunRecord {
 export interface LLMConfig {
   base_url: string
   model: string
-  temperature: number
   timeout_sec: number
   max_step: number
-  thinking?: string // enabled | disabled;空 = 不下发,由服务端默认决定
-  reasoning_effort?: string // low | high | max;仅思考模式开启时有意义,空 = 不下发
+  reasoning_effort?: string // 思考强度 low | high | max;思考模式始终开启
 }
 
 export interface SmtpConfig {

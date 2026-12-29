@@ -72,7 +72,7 @@ INSERT INTO `subscriptions` (`name`, `topics`, `synthesis`, `cron`, `targets`, `
 
 -- 全局设置:llm / mailer / server / storage(Web 界面保存后整段覆盖)
 INSERT INTO `settings` (`key`, `value`) VALUES
-('llm', '{"base_url":"https://api.deepseek.com","model":"deepseek-chat","temperature":0.3,"timeout_sec":300,"max_step":25}'),
+('llm', '{"base_url":"https://api.deepseek.com","model":"deepseek-flash","reasoning_effort":"high","timeout_sec":300,"max_step":25}'),
 ('mailer', '{"type":"站内信","smtp":{"port":465}}'),
 ('server', '{"enabled":true,"addr":"127.0.0.1:8080"}'),
 ('storage', '{"spaces":[{"name":"默认空间","type":"local","path":"","period_days":1,"max_dirs":30}]}');

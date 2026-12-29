@@ -20,8 +20,6 @@ import (
 	"strings"
 
 	"github.com/cloudwego/eino-ext/components/model/openai"
-	"github.com/cloudwego/eino/components/model"
-	"github.com/cloudwego/eino/components/tool/utils"
 	"github.com/cloudwego/eino/schema"
 
 	"github.com/tomasgdl/infosentinel/backend/internal/repository"
@@ -49,12 +47,6 @@ const (
 	maxWeight = 5
 	// maxMinItems is the maximum value of min_items; the minimum is 1.
 	maxMinItems = 10
-)
-
-// Tool for submitting the index plan: the model calls it to hand in a structured plan.
-const (
-	planToolName = "submit_index_plan"
-	planToolDesc = "提交索引计划"
 )
 
 // IndexPlan is the index plan of one run.
@@ -183,40 +175,33 @@ type PlanInput struct {
 // Plan generates the index plan with one model call; when parsing or validation fails, the model
 // is asked to generate it once more with the errors attached.
 //
-// When thinking mode is off, a forced tool call is used to get a structured result; when the
-// server does not accept that (thinking mode does not support forcing a specific tool), plain
-// JSON output is used instead.
+// The structured result is requested through JSON Output (response_format). When the server does
+// not accept the parameter, plain JSON prompting is used instead.
 func Plan(ctx context.Context, cfg *repository.Config, apiKey string, in PlanInput) (*IndexPlan, error) {
 	if len(in.Topics) == 0 {
 		return nil, fmt.Errorf("subscription has no linked topics")
 	}
-	cm, err := NewChatModel(ctx, cfg, apiKey)
+	cm, err := newChatModel(ctx, cfg, apiKey, true)
 	if err != nil {
 		return nil, err
 	}
 
-	// Thinking mode does not support forcing a specific tool, so plain JSON output is used directly
-	useTool := cfg.LLM.Thinking != repository.ThinkingEnabled
-	var bound model.ToolCallingChatModel
-	if useTool {
-		if bound, err = planToolModel(cm); err != nil {
-			return nil, err
-		}
-	}
-
 	msgs := []*schema.Message{
-		{Role: schema.System, Content: planSystemPrompt(useTool)},
+		{Role: schema.System, Content: planSystemPrompt()},
 		{Role: schema.User, Content: renderPlanInput(in)},
 	}
+	jsonMode := true
 	var lastErr error
 	for attempts := 0; attempts < 2; {
-		raw, err := generatePlan(ctx, cm, bound, msgs, useTool)
+		raw, err := generatePlan(ctx, cm, msgs)
 		if err != nil {
-			if useTool && isBadRequest(err) {
-				// The server does not accept the forced tool: switch to plain JSON output; this attempt does
-				// not count as a retry
-				useTool = false
-				msgs[0].Content = planSystemPrompt(false)
+			if jsonMode && isBadRequest(err) {
+				// The server does not accept response_format: rebuild the model without it and rely
+				// on the prompt alone; this attempt does not count as a retry
+				jsonMode = false
+				if cm, err = newChatModel(ctx, cfg, apiKey, false); err != nil {
+					return nil, err
+				}
 				continue
 			}
 			return nil, fmt.Errorf("index plan call failed: %w", err)
@@ -239,42 +224,16 @@ func Plan(ctx context.Context, cfg *repository.Config, apiKey string, in PlanInp
 	return nil, fmt.Errorf("index plan is unusable: %w", lastErr)
 }
 
-// planToolModel binds the "submit index plan" tool to the model and returns the model instance
-// with the tool bound.
-func planToolModel(cm *openai.ChatModel) (model.ToolCallingChatModel, error) {
-	info, err := utils.GoStruct2ToolInfo[planArgs](planToolName, planToolDesc)
-	if err != nil {
-		return nil, fmt.Errorf("build the parameter definition of the index plan: %w", err)
-	}
-	bound, err := cm.WithTools([]*schema.ToolInfo{info})
-	if err != nil {
-		return nil, fmt.Errorf("bind the index plan tool: %w", err)
-	}
-	return bound, nil
-}
-
 // generatePlan asks the model for the plan and returns the plan as JSON text.
-func generatePlan(ctx context.Context, cm *openai.ChatModel, bound model.ToolCallingChatModel,
-	msgs []*schema.Message, useTool bool) (string, error) {
-	if !useTool {
-		out, err := cm.Generate(ctx, msgs)
-		if err != nil {
-			return "", err
-		}
-		if out == nil || strings.TrimSpace(out.Content) == "" {
-			return "", fmt.Errorf("model returned no content")
-		}
-		return out.Content, nil
-	}
-
-	out, err := bound.Generate(ctx, msgs, model.WithToolChoice(schema.ToolChoiceForced, planToolName))
+func generatePlan(ctx context.Context, cm *openai.ChatModel, msgs []*schema.Message) (string, error) {
+	out, err := cm.Generate(ctx, msgs)
 	if err != nil {
 		return "", err
 	}
-	if out == nil || len(out.ToolCalls) == 0 {
-		return "", fmt.Errorf("model did not submit a plan")
+	if out == nil || strings.TrimSpace(out.Content) == "" {
+		return "", fmt.Errorf("model returned no content")
 	}
-	return out.ToolCalls[0].Function.Arguments, nil
+	return out.Content, nil
 }
 
 // isBadRequest reports whether the error is the server rejecting the request itself (status code
@@ -286,17 +245,15 @@ func isBadRequest(err error) bool {
 	return errors.As(err, &apiErr) && (apiErr.HTTPStatusCode == 400 || apiErr.HTTPStatusCode == 422)
 }
 
-// planSystemPrompt builds the system prompt for index planning. When useTool is true it asks for
-// the plan to be submitted through the tool call; otherwise it asks for JSON output only.
+// planSystemPrompt builds the system prompt for index planning. The plan is requested as a single
+// JSON object; JSON Output (response_format) enforces the shape on supporting servers, and the
+// prompt carries the example for the rest.
 //
 // The prompt names no specific information source site: where to index is decided by the model
 // for each need; only the categories of locations are given as a hint.
-func planSystemPrompt(useTool bool) string {
+func planSystemPrompt() string {
 	output := `严格只输出一个 JSON 对象,不输出任何其他文字,不包代码围栏。结构如下(每个字段都要有,没有取值的字符串或数组留空):
 {"needs":[{"id":"n1","topic":"主题名","intent":"要找什么","where":{"kinds":["位置类型"],"languages":["zh"],"region":"地域","freshness_hours":48},"queries":[{"q":"检索词","site":"","lang":"zh"}],"method":"search","weight":{"authority":3,"recency":2,"relevance":3},"sections":["报告栏目"],"min_items":3}]}`
-	if useTool {
-		output = "调用 " + planToolName + " 工具提交计划,参数结构见工具定义。每个字段都要填,没有取值的字符串或数组留空。不要输出其他文字。"
-	}
 
 	return `你是一名情报采集的索引规划师。任务:把一份订阅拆解成可执行的信息需求,并为每个需求决定到哪里索引、用什么检索式。
 
@@ -372,42 +329,41 @@ func renderPlanInput(in PlanInput) string {
 	return b.String()
 }
 
-// planArgs is the arguments of the "submit index plan" tool. The field descriptions go into the
-// tool's JSON Schema; they are the field contract the model sees, matching the JSON structure of
-// IndexPlan.
+// planArgs is the JSON contract of the plan the model hands in: the wire shape of IndexPlan,
+// shared by the JSON Output path and the plain-prompting fallback.
 type planArgs struct {
-	Needs []planNeedArgs `json:"needs" jsonschema:"required" jsonschema_description:"信息需求列表,每个主题 3 到 6 条"`
+	Needs []planNeedArgs `json:"needs"`
 }
 
 type planNeedArgs struct {
-	ID       string          `json:"id" jsonschema:"required" jsonschema_description:"需求标识,依次用 n1、n2"`
-	Topic    string          `json:"topic" jsonschema:"required" jsonschema_description:"所属主题名,只能是输入给出的主题名"`
-	Intent   string          `json:"intent" jsonschema:"required" jsonschema_description:"要找什么,一句话"`
-	Where    planWhereArgs   `json:"where" jsonschema:"required" jsonschema_description:"到哪里索引"`
-	Queries  []planQueryArgs `json:"queries" jsonschema:"required" jsonschema_description:"可执行的检索式,1 到 5 条"`
-	Method   string          `json:"method" jsonschema:"required" jsonschema_description:"索引方式:search 或 feed"`
-	Weight   planWeightArgs  `json:"weight" jsonschema:"required" jsonschema_description:"取舍时的侧重,各项 1 到 5"`
-	Sections []string        `json:"sections" jsonschema:"required" jsonschema_description:"对应的报告栏目,只能从输入给出的该主题栏目里选"`
-	MinItems int             `json:"min_items" jsonschema:"required" jsonschema_description:"一期期望的最少条数,1 到 10"`
+	ID       string          `json:"id"`
+	Topic    string          `json:"topic"`
+	Intent   string          `json:"intent"`
+	Where    planWhereArgs   `json:"where"`
+	Queries  []planQueryArgs `json:"queries"`
+	Method   string          `json:"method"`
+	Weight   planWeightArgs  `json:"weight"`
+	Sections []string        `json:"sections"`
+	MinItems int             `json:"min_items"`
 }
 
 type planWhereArgs struct {
-	Kinds          []string `json:"kinds" jsonschema:"required" jsonschema_description:"适合索引的位置类型"`
-	Languages      []string `json:"languages" jsonschema:"required" jsonschema_description:"语言代码,如 zh、en"`
-	Region         string   `json:"region" jsonschema_description:"地域,没有留空"`
-	FreshnessHours int      `json:"freshness_hours" jsonschema:"required" jsonschema_description:"时间窗,单位小时"`
+	Kinds          []string `json:"kinds"`
+	Languages      []string `json:"languages"`
+	Region         string   `json:"region,omitempty"`
+	FreshnessHours int      `json:"freshness_hours"`
 }
 
 type planQueryArgs struct {
-	Q    string `json:"q" jsonschema:"required" jsonschema_description:"检索词"`
-	Site string `json:"site" jsonschema_description:"限定的域名,只写域名;不限定留空"`
-	Lang string `json:"lang" jsonschema_description:"这条检索式的语言代码"`
+	Q    string `json:"q"`
+	Site string `json:"site,omitempty"`
+	Lang string `json:"lang,omitempty"`
 }
 
 type planWeightArgs struct {
-	Authority int `json:"authority" jsonschema:"required" jsonschema_description:"权威度的权重"`
-	Recency   int `json:"recency" jsonschema:"required" jsonschema_description:"新近度的权重"`
-	Relevance int `json:"relevance" jsonschema:"required" jsonschema_description:"相关度的权重"`
+	Authority int `json:"authority"`
+	Recency   int `json:"recency"`
+	Relevance int `json:"relevance"`
 }
 
 // parsePlan parses the plan given by the model, applies the user's corrections, then runs

@@ -48,39 +48,48 @@ type Options struct {
 // NewChatModel creates an OpenAI-compatible chat model from the global LLM config and the resolved API key.
 // The API key is resolved by the caller through config.Resolver (configured on the page, stored encrypted).
 func NewChatModel(ctx context.Context, cfg *repository.Config, apiKey string) (*openai.ChatModel, error) {
+	return newChatModel(ctx, cfg, apiKey, false)
+}
+
+// newChatModel builds the chat model; jsonOut additionally asks for the answer as a JSON object
+// through response_format (JSON Output), on top of the prompt asking for JSON. It is used by the
+// call sites that parse the answer as JSON; report writers stay on free-form output.
+func newChatModel(ctx context.Context, cfg *repository.Config, apiKey string, jsonOut bool) (*openai.ChatModel, error) {
 	if apiKey == "" {
 		return nil, fmt.Errorf("model API key is not configured: set it on the settings page of the web console")
 	}
-	cm, err := openai.NewChatModel(ctx, &openai.ChatModelConfig{
+	conf := &openai.ChatModelConfig{
 		BaseURL:     cfg.LLM.BaseURL,
 		Model:       cfg.LLM.Model,
 		APIKey:      apiKey,
-		Temperature: &cfg.LLM.Temperature,
 		Timeout:     time.Duration(cfg.LLM.TimeoutSec) * time.Second,
-		ExtraFields: thinkingFields(cfg.LLM),
-	})
+		ExtraFields: reasoningFields(cfg.LLM),
+	}
+	if jsonOut {
+		conf.ResponseFormat = &openai.ChatCompletionResponseFormat{
+			Type: openai.ChatCompletionResponseFormatTypeJSONObject,
+		}
+	}
+	cm, err := openai.NewChatModel(ctx, conf)
 	if err != nil {
 		return nil, fmt.Errorf("create chat model: %w", err)
 	}
 	return cm, nil
 }
 
-// thinkingFields maps the thinking mode config to extra fields of the request body. When nothing is
-// configured, these two parameters are not sent and the server-side default applies: services differ
-// in how tolerant they are of unknown parameters, so they are only sent when the user sets them explicitly.
-func thinkingFields(llm repository.LLMConfig) map[string]any {
-	fields := map[string]any{}
-	switch llm.Thinking {
-	case repository.ThinkingEnabled, repository.ThinkingDisabled:
-		fields["thinking"] = map[string]any{"type": llm.Thinking}
+// reasoningFields maps the reasoning config to extra fields of the request body. Thinking mode is
+// always requested explicitly: it is the default of the current DeepSeek models, but stating it
+// keeps the behavior fixed when a server-side default changes. An unset effort falls back to the
+// server default, which is also repository.DefaultReasoningEffort.
+func reasoningFields(llm repository.LLMConfig) map[string]any {
+	effort := llm.ReasoningEffort
+	if effort == "" {
+		effort = repository.DefaultReasoningEffort
 	}
-	if llm.ReasoningEffort != "" {
-		fields["reasoning_effort"] = llm.ReasoningEffort
+	return map[string]any{
+		"thinking":         map[string]any{"type": "enabled"},
+		"reasoning_effort": effort,
 	}
-	if len(fields) == 0 {
-		return nil
-	}
-	return fields
 }
 
 // New assembles the model and the tool set from the config and creates a ReAct Agent targeting opt.Group.
@@ -234,6 +243,9 @@ func (a *Agent) Run(ctx context.Context) (*Digest, error) {
 	if err != nil {
 		return nil, fmt.Errorf("agent 执行失败: %w", err)
 	}
+	if err := checkFinish(out); err != nil {
+		return nil, err
+	}
 	a.logUsage(out, time.Since(now))
 	a.logBudget()
 
@@ -243,6 +255,15 @@ func (a *Agent) Run(ctx context.Context) (*Digest, error) {
 	}
 	subject, body := splitSubjectBody(content)
 	return &Digest{Subject: subject, Body: body}, nil
+}
+
+// checkFinish reports a report cut at the output-token limit: delivering it would look like a
+// finished report missing its tail. The error names the knob that fixes it.
+func checkFinish(out *schema.Message) error {
+	if out == nil || out.ResponseMeta == nil || out.ResponseMeta.FinishReason != "length" {
+		return nil
+	}
+	return fmt.Errorf("model output hit the token limit and was truncated: reduce the task size or raise the model output limit")
 }
 
 // logBudget records that the report was written after the step budget ran out.

@@ -74,10 +74,6 @@ const sameHost = (a: string, b: string) => {
   return ha !== '' && ha === host(b)
 }
 
-// 思考模式未显式配置时,界面按"关闭"处理并随保存写回:模型改名或服务端默认值变化
-// 不会让执行器意外切换到耗时的思考模式。
-const THINKING_DEFAULT = 'disabled'
-
 // newSpace 返回一个空白产物空间(用于「添加空间」)。
 const newSpace = (): StorageSpace => ({
   name: '',
@@ -111,7 +107,6 @@ export default function Settings() {
       .then((r) => {
         setS({
           ...r,
-          llm: { ...r.llm, thinking: r.llm.thinking || THINKING_DEFAULT },
           search: r.search ?? { providers: [] },
           runtime: r.runtime ?? {},
           inbox: r.inbox ?? INBOX_DEFAULTS,
@@ -504,8 +499,17 @@ export default function Settings() {
               <input className="input" value={s.llm.model} onChange={(e) => setS({ ...s, llm: { ...s.llm, model: e.target.value } })} />
             </div>
             <div>
-              <label className="field-label">温度</label>
-              <input className="input" type="number" step="0.1" value={s.llm.temperature} onChange={(e) => setS({ ...s, llm: { ...s.llm, temperature: Number(e.target.value) } })} />
+              <label className="field-label">思考投入(reasoning_effort)</label>
+              <select
+                className="input"
+                value={s.llm.reasoning_effort ?? ''}
+                onChange={(e) => setS({ ...s, llm: { ...s.llm, reasoning_effort: e.target.value || undefined } })}
+              >
+                <option value="high">high(默认)</option>
+                <option value="low">low</option>
+                <option value="max">max</option>
+              </select>
+              <p className="field-hint">思考模式始终开启;投入越高推理越充分,单步耗时与费用也越高;工具循环的每一步都会思考</p>
             </div>
             <div>
               <label className="field-label">请求超时(秒)</label>
@@ -515,42 +519,6 @@ export default function Settings() {
               <label className="field-label">最大循环步数</label>
               <input className="input" type="number" value={s.llm.max_step} onChange={(e) => setS({ ...s, llm: { ...s.llm, max_step: Number(e.target.value) } })} />
             </div>
-            <div>
-              <label className="field-label">思考模式(thinking)</label>
-              <select
-                className="input"
-                value={s.llm.thinking ?? THINKING_DEFAULT}
-                onChange={(e) => {
-                  const thinking = e.target.value
-                  // 思考投入只对开启的思考模式有意义,关闭时一并清空
-                  setS({
-                    ...s,
-                    llm: { ...s.llm, thinking, reasoning_effort: thinking === 'enabled' ? s.llm.reasoning_effort : undefined },
-                  })
-                }}
-              >
-                <option value="disabled">关闭</option>
-                <option value="enabled">开启</option>
-                <option value="">跟随服务端默认(不下发)</option>
-              </select>
-              <p className="field-hint">显式下发,不依赖服务端默认值;开启后温度参数不生效</p>
-            </div>
-            {s.llm.thinking === 'enabled' && (
-              <div>
-                <label className="field-label">思考投入(reasoning_effort)</label>
-                <select
-                  className="input"
-                  value={s.llm.reasoning_effort ?? ''}
-                  onChange={(e) => setS({ ...s, llm: { ...s.llm, reasoning_effort: e.target.value || undefined } })}
-                >
-                  <option value="">服务端默认</option>
-                  <option value="low">low</option>
-                  <option value="high">high</option>
-                  <option value="max">max</option>
-                </select>
-                <p className="field-hint">投入越高推理越充分,单步耗时与费用也越高;工具循环的每一步都会思考</p>
-              </div>
-            )}
           </div>
 
           {secretRow(LLM_KEY, '模型 API Key', 'sk-...', llmKey, setLlmKey)}

@@ -17,8 +17,7 @@ import (
 // according to its type, otherwise it returns that status code.
 type planStep struct {
 	status  int
-	tool    string // tool call: the arguments as JSON text
-	content string // plain text content (plain JSON output mode)
+	content string // plain text content
 	blank   bool   // return whitespace-only content
 }
 
@@ -55,13 +54,6 @@ func newPlanServer(t *testing.T, steps ...planStep) *planServer {
 		if step.blank {
 			message["content"] = "   "
 		}
-		if step.tool != "" {
-			message["content"] = nil
-			message["tool_calls"] = []map[string]any{{
-				"id": "call_1", "type": "function",
-				"function": map[string]any{"name": planToolName, "arguments": step.tool},
-			}}
-		}
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(map[string]any{
 			"id": "chatcmpl-1", "object": "chat.completion", "created": 1700000000, "model": "m",
@@ -92,8 +84,8 @@ func (s *planServer) request(t *testing.T, i int) map[string]any {
 	return s.requests[i]
 }
 
-func planConfig(base string, thinking string) *repository.Config {
-	return &repository.Config{LLM: repository.LLMConfig{BaseURL: base, Model: "test-model", TimeoutSec: 5, Thinking: thinking}}
+func planConfig(base string) *repository.Config {
+	return &repository.Config{LLM: repository.LLMConfig{BaseURL: base, Model: "test-model", TimeoutSec: 5}}
 }
 
 // planTopics is two topics: one states its report sections, the other has only a focus point list.
@@ -158,53 +150,12 @@ func assertValidPlan(t *testing.T, plan *IndexPlan) {
 	}
 }
 
-func TestPlanForcedTool(t *testing.T) {
-	srv := newPlanServer(t, planStep{status: 200, tool: validPlanJSON()})
+func TestPlanJSONOutput(t *testing.T) {
+	// The structured result is requested through JSON Output: response_format declares json_object
+	// and no tools are bound (thinking mode does not support forcing a specific tool anyway)
+	srv := newPlanServer(t, planStep{status: 200, content: validPlanJSON()})
 
-	plan, err := Plan(t.Context(), planConfig(srv.srv.URL, repository.ThinkingDisabled), "k", PlanInput{Topics: planTopics})
-	if err != nil {
-		t.Fatalf("Plan: %v", err)
-	}
-	assertValidPlan(t, plan)
-
-	req := srv.request(t, 0)
-	tools, _ := req["tools"].([]any)
-	if len(tools) != 1 {
-		t.Fatalf("want 1 bound tool, request body: %v", req["tools"])
-	}
-	fn := tools[0].(map[string]any)["function"].(map[string]any)
-	if fn["name"] != planToolName {
-		t.Errorf("tool name = %v", fn["name"])
-	}
-	if choice, _ := req["tool_choice"].(map[string]any); choice["type"] != "function" {
-		t.Errorf("the specific tool should be forced, tool_choice = %v", req["tool_choice"])
-	} else if choice["function"].(map[string]any)["name"] != planToolName {
-		t.Errorf("forced tool name does not match: %v", req["tool_choice"])
-	}
-	// The tool's parameter definition describes every field, and the model fills them in
-		// accordingly; every field is required, and nullable ones are left as empty strings or
-		// empty arrays
-	params := fn["parameters"].(map[string]any)
-	props, _ := params["properties"].(map[string]any)
-	needsProp, _ := props["needs"].(map[string]any)
-	if needsProp == nil || !strings.Contains(needsProp["description"].(string), "每个主题 3 到 6 条") {
-		t.Errorf("needs should carry a field description: %v", needsProp)
-	}
-	itemProps, _ := needsProp["items"].(map[string]any)["properties"].(map[string]any)
-	if intent, _ := itemProps["intent"].(map[string]any); intent == nil || intent["description"] != "要找什么,一句话" {
-		t.Errorf("intent should carry a field description: %v", itemProps["intent"])
-	}
-	if req, _ := needsProp["items"].(map[string]any)["required"].([]any); len(req) != 9 {
-		t.Errorf("all 9 need fields should be required, got %v", req)
-	}
-}
-
-func TestPlanJSONMode(t *testing.T) {
-	// Thinking mode does not support forcing a specific tool: ask for plain JSON output directly
-	// and tolerate code fences
-	srv := newPlanServer(t, planStep{status: 200, content: "```json\n" + validPlanJSON() + "\n```"})
-
-	plan, err := Plan(t.Context(), planConfig(srv.srv.URL, repository.ThinkingEnabled), "k", PlanInput{Topics: planTopics})
+	plan, err := Plan(t.Context(), planConfig(srv.srv.URL), "k", PlanInput{Topics: planTopics})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -212,20 +163,32 @@ func TestPlanJSONMode(t *testing.T) {
 
 	req := srv.request(t, 0)
 	if _, has := req["tools"]; has {
-		t.Errorf("no tools should be sent in thinking mode: %v", req["tools"])
+		t.Errorf("no tools should be sent for the plan: %v", req["tools"])
 	}
-	system := systemPromptOf(t, req)
-	if !strings.Contains(system, "严格只输出一个 JSON 对象") || strings.Contains(system, planToolName) {
-		t.Errorf("system prompt should ask for plain JSON output, got:\n%s", system)
+	format, _ := req["response_format"].(map[string]any)
+	if format["type"] != "json_object" {
+		t.Errorf("response_format should request a JSON object, got %v", req["response_format"])
 	}
 }
 
-func TestPlanFallsBackWhenToolChoiceRejected(t *testing.T) {
-	// The first request is rejected (400) with its forced tool_choice; switching to plain JSON
-	// output then succeeds
+func TestPlanToleratesFences(t *testing.T) {
+	// JSON Output asks for a bare JSON object, but a model that still wraps it in a code fence is
+	// tolerated (stripJSONFence is the safety net)
+	srv := newPlanServer(t, planStep{status: 200, content: "```json\n" + validPlanJSON() + "\n```"})
+
+	plan, err := Plan(t.Context(), planConfig(srv.srv.URL), "k", PlanInput{Topics: planTopics})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	assertValidPlan(t, plan)
+}
+
+func TestPlanFallsBackWhenJSONOutputRejected(t *testing.T) {
+	// The first request is rejected (400) for its response_format; the fallback repeats the same
+	// conversation without response_format and succeeds
 	srv := newPlanServer(t, planStep{status: http.StatusBadRequest}, planStep{status: 200, content: validPlanJSON()})
 
-	plan, err := Plan(t.Context(), planConfig(srv.srv.URL, repository.ThinkingDisabled), "k", PlanInput{Topics: planTopics})
+	plan, err := Plan(t.Context(), planConfig(srv.srv.URL), "k", PlanInput{Topics: planTopics})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -234,17 +197,22 @@ func TestPlanFallsBackWhenToolChoiceRejected(t *testing.T) {
 	if n := srv.count(); n != 2 {
 		t.Fatalf("want 2 requests, got %d", n)
 	}
-	if _, has := srv.request(t, 1)["tools"]; has {
-		t.Error("no tools should be sent after falling back to plain JSON output")
+	if _, has := srv.request(t, 1)["response_format"]; has {
+		t.Error("response_format should be dropped after the server rejected it")
+	}
+	// The fallback repeats the identical conversation: the model is not told about the switch
+	first, second := messagesOf(t, srv.request(t, 0)), messagesOf(t, srv.request(t, 1))
+	if len(first) != len(second) || first[1]["content"] != second[1]["content"] {
+		t.Errorf("the fallback should resend the same messages, got %d vs %d", len(first), len(second))
 	}
 }
 
 func TestPlanDoesNotFallBackOnOtherErrors(t *testing.T) {
-	// Authentication failures, rate limiting and server errors do not mean "tool not accepted", so
-	// switching to another output mode is pointless
+	// Authentication failures, rate limiting and server errors do not mean "response_format not
+	// accepted", so switching to another output mode is pointless
 	for _, status := range []int{http.StatusUnauthorized, http.StatusTooManyRequests, http.StatusInternalServerError} {
 		srv := newPlanServer(t, planStep{status: status})
-		_, err := Plan(t.Context(), planConfig(srv.srv.URL, repository.ThinkingDisabled), "k", PlanInput{Topics: planTopics})
+		_, err := Plan(t.Context(), planConfig(srv.srv.URL), "k", PlanInput{Topics: planTopics})
 		if err == nil || !strings.Contains(err.Error(), "index plan call failed") {
 			t.Errorf("HTTP %d: error = %v, want a failed call", status, err)
 		}
@@ -260,9 +228,9 @@ func TestPlanRetriesWithProblems(t *testing.T) {
 	bad := `{"needs":[` +
 		needJSON("n1", "alpha", "不存在的栏目", "发布 通知", with("queries", []map[string]any{{"q": "发布 通知", "site": "https://gov.example.com/x", "lang": "zh"}})) + `,` +
 		needJSON("n1", "alpha", "国内政策", "另一条") + `]}`
-	srv := newPlanServer(t, planStep{status: 200, tool: bad}, planStep{status: 200, tool: validPlanJSON()})
+	srv := newPlanServer(t, planStep{status: 200, content: bad}, planStep{status: 200, content: validPlanJSON()})
 
-	plan, err := Plan(t.Context(), planConfig(srv.srv.URL, repository.ThinkingDisabled), "k", PlanInput{Topics: planTopics})
+	plan, err := Plan(t.Context(), planConfig(srv.srv.URL), "k", PlanInput{Topics: planTopics})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -296,7 +264,7 @@ func TestPlanFailsAfterRetry(t *testing.T) {
 	bad := `{"needs":[` + needJSON("n1", "alpha", "国内政策", "发布 通知") + `]}`
 	srv := newPlanServer(t, planStep{status: 200, content: bad}, planStep{status: 200, content: bad})
 
-	_, err := Plan(t.Context(), planConfig(srv.srv.URL, repository.ThinkingEnabled), "k", PlanInput{Topics: planTopics})
+	_, err := Plan(t.Context(), planConfig(srv.srv.URL), "k", PlanInput{Topics: planTopics})
 	if err == nil {
 		t.Fatal("want an error when both plans have problems")
 	}
@@ -310,17 +278,16 @@ func TestPlanFailsAfterRetry(t *testing.T) {
 
 func TestPlanBlankAndMissingOutput(t *testing.T) {
 	cases := []struct {
-		name  string
-		step  planStep
-		think string
+		name string
+		step planStep
 	}{
-		{"plain JSON mode returns blank content", planStep{status: 200, blank: true}, repository.ThinkingEnabled},
-		{"plain JSON mode content is not JSON", planStep{status: 200, content: "好的,这是计划:……"}, repository.ThinkingEnabled},
+		{"JSON mode returns blank content", planStep{status: 200, blank: true}},
+		{"JSON mode content is not JSON", planStep{status: 200, content: "好的,这是计划:……"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newPlanServer(t, tc.step, tc.step)
-			if _, err := Plan(t.Context(), planConfig(srv.srv.URL, tc.think), "k", PlanInput{Topics: planTopics}); err == nil {
+			if _, err := Plan(t.Context(), planConfig(srv.srv.URL), "k", PlanInput{Topics: planTopics}); err == nil {
 				t.Fatal("want an error")
 			}
 		})
@@ -343,7 +310,7 @@ func TestPlanInputMaterial(t *testing.T) {
 			Note:          "每周至少一条",
 		},
 	}
-	if _, err := Plan(t.Context(), planConfig(srv.srv.URL, repository.ThinkingEnabled), "k", in); err != nil {
+	if _, err := Plan(t.Context(), planConfig(srv.srv.URL), "k", in); err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
 	user := messagesOf(t, srv.request(t, 0))[1]["content"].(string)
@@ -366,23 +333,18 @@ func TestPlanInputMaterial(t *testing.T) {
 // TestPlanPromptNamesNoSite is a regression guard for the constraint that no information source
 // site is built in at run time.
 func TestPlanPromptNamesNoSite(t *testing.T) {
-	for _, useTool := range []bool{true, false} {
-		prompt := planSystemPrompt(useTool)
-		if strings.Contains(prompt, "http") || strings.Contains(prompt, "www.") || strings.Contains(prompt, ".com") {
-			t.Errorf("system prompt should not contain URLs:\n%s", prompt)
+	prompt := planSystemPrompt()
+	if strings.Contains(prompt, "http") || strings.Contains(prompt, "www.") || strings.Contains(prompt, ".com") {
+		t.Errorf("system prompt should not contain URLs:\n%s", prompt)
+	}
+	for _, site := range []string{"Reuters", "BBC", "NHK", "hnrss", "Hacker News", "GitHub", "FreeBuf", "澎湃", "联合早报", "新华社"} {
+		if strings.Contains(prompt, site) {
+			t.Errorf("system prompt should not name the site %q", site)
 		}
-		for _, site := range []string{"Reuters", "BBC", "NHK", "hnrss", "Hacker News", "GitHub", "FreeBuf", "澎湃", "联合早报", "新华社"} {
-			if strings.Contains(prompt, site) {
-				t.Errorf("system prompt should not name the site %q", site)
-			}
-		}
-		if useTool != strings.Contains(prompt, planToolName) {
-			t.Errorf("useTool=%v: the prompt's reference to the tool is wrong", useTool)
-		}
-		for _, rule := range []string{"到哪里索引", "site 限定", "沿用原 id", "修正优先于你的判断"} {
-			if !strings.Contains(prompt, rule) {
-				t.Errorf("prompt should contain the rule %q", rule)
-			}
+	}
+	for _, rule := range []string{"到哪里索引", "site 限定", "沿用原 id", "修正优先于你的判断", "严格只输出一个 JSON 对象"} {
+		if !strings.Contains(prompt, rule) {
+			t.Errorf("prompt should contain the rule %q", rule)
 		}
 	}
 }
@@ -601,7 +563,7 @@ func TestParsePlanEdgeCases(t *testing.T) {
 
 func TestPlanRejectsSubscriptionWithoutTopics(t *testing.T) {
 	srv := newPlanServer(t)
-	if _, err := Plan(context.Background(), planConfig(srv.srv.URL, ""), "k", PlanInput{}); err == nil {
+	if _, err := Plan(context.Background(), planConfig(srv.srv.URL), "k", PlanInput{}); err == nil {
 		t.Fatal("want an error when there are no topics")
 	}
 	if n := srv.count(); n != 0 {

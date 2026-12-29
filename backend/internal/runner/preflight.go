@@ -12,6 +12,7 @@ import (
 
 	"github.com/tomasgdl/infosentinel/backend/internal/agent"
 	"github.com/tomasgdl/infosentinel/backend/internal/config"
+	"github.com/tomasgdl/infosentinel/backend/internal/repository"
 	"github.com/tomasgdl/infosentinel/backend/pkg/mailbox"
 	"github.com/tomasgdl/infosentinel/backend/pkg/search"
 )
@@ -107,7 +108,11 @@ func (r *Runner) checkLLM(ctx context.Context) Check {
 	}
 
 	start := time.Now()
-	cm, err := agent.NewChatModel(ctx, r.cfg, apiKey)
+	// The probe runs inside the preflight budget (20s): think at the lowest effort
+	// so the check stays fast on thinking-heavy models.
+	probeCfg := *r.cfg
+	probeCfg.LLM.ReasoningEffort = repository.EffortLow
+	cm, err := agent.NewChatModel(ctx, &probeCfg, apiKey)
 	if err != nil {
 		return failed(CheckLLM, err, start)
 	}

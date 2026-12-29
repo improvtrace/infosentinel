@@ -56,6 +56,7 @@ type Config struct {
 
 // Finalize 做完整校验(供从数据库组装的配置使用);先补默认值。
 func (c *Config) Finalize() error {
+	c.LLM.fillDefaults()   // 补思考强度默认值(兼容没有该字段的旧库)
 	c.Storage.finalize()   // 缺省补 local 与默认分桶参数(兼容无 storage 段的旧库)
 	c.Search.finalize()    // 缺省补默认搜索提供方(兼容无 search 段的旧库)
 	c.Email.FillDefaults() // 补端口 / 轮询间隔 / 深研步数,并按邮箱域名预填服务器
@@ -116,29 +117,37 @@ type ServerConfig struct {
 // IsEnabled 返回是否启用 Web 管理界面(未配置视为启用)。
 func (s ServerConfig) IsEnabled() bool { return s.Enabled == nil || *s.Enabled }
 
-// LLMConfig 是 OpenAI 兼容模型服务配置。
+// LLMConfig 是 OpenAI 兼容模型服务配置。思考模式始终开启:当前模型的默认行为,
+// 采集与深研的全部环节都在工具循环里,思考对质量的影响远大于采样温度,因此
+// 不再暴露 temperature 与 thinking 开关,只保留思考强度一个调节项。
 type LLMConfig struct {
 	// BaseURL 是 API 根地址,例如 https://api.deepseek.com 或 https://open.bigmodel.cn/api/paas/v4。
 	BaseURL string `json:"base_url"`
-	// Model 是模型名,例如 deepseek-chat。
+	// Model 是模型名,例如 deepseek-flash。
 	Model string `json:"model"`
-	// Temperature 是采样温度。
-	Temperature float32 `json:"temperature"`
 	// TimeoutSec 是单次模型请求超时。
 	TimeoutSec int `json:"timeout_sec"`
 	// MaxStep 是 agent 循环的最大步数(防止失控)。
 	MaxStep int `json:"max_step"`
-	// Thinking 是思考模式:enabled / disabled;空表示不下发该参数,由服务端默认决定。
-	Thinking string `json:"thinking,omitempty"`
-	// ReasoningEffort 是思考模式的投入程度:low / high / max;空表示不下发。
+	// ReasoningEffort 是思考强度:low / high / max;空在加载时补默认值。
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 
-// 思考模式取值(对应 OpenAI 兼容协议的 thinking.type)。
+// 思考强度取值(对应请求参数 reasoning_effort)。
 const (
-	ThinkingEnabled  = "enabled"
-	ThinkingDisabled = "disabled"
+	EffortLow  = "low"
+	EffortHigh = "high"
+	EffortMax  = "max"
+	// DefaultReasoningEffort 是未配置时使用的思考强度,也是服务端的默认档位。
+	DefaultReasoningEffort = EffortHigh
 )
+
+// fillDefaults 补思考强度默认值:旧库的 llm 段没有该字段。
+func (l *LLMConfig) fillDefaults() {
+	if l.ReasoningEffort == "" {
+		l.ReasoningEffort = DefaultReasoningEffort
+	}
+}
 
 // InboxConfig is the in-app message channel: reports are written to the artifact
 // space the subscription is linked to and read in the web console.
@@ -714,7 +723,7 @@ func (c *Config) Validate() error {
 	if c.LLM.MaxStep <= 0 {
 		return fmt.Errorf("llm.max_step 必须大于 0")
 	}
-	if err := c.LLM.ValidateThinking(); err != nil {
+	if err := c.LLM.ValidateReasoningEffort(); err != nil {
 		return err
 	}
 
@@ -735,20 +744,12 @@ func (c *Config) Validate() error {
 	return c.Runtime.Validate()
 }
 
-// ValidateThinking 校验思考模式配置:取值必须是协议认可的枚举;effort 只在开启思考时有意义。
-func (l LLMConfig) ValidateThinking() error {
-	switch l.Thinking {
-	case "", ThinkingEnabled, ThinkingDisabled:
-	default:
-		return fmt.Errorf("llm.thinking 仅支持 %s / %s,当前为 %q", ThinkingEnabled, ThinkingDisabled, l.Thinking)
-	}
+// ValidateReasoningEffort 校验思考强度配置:取值必须是协议认可的枚举。
+func (l LLMConfig) ValidateReasoningEffort() error {
 	switch l.ReasoningEffort {
-	case "", "low", "high", "max":
+	case "", EffortLow, EffortHigh, EffortMax:
 	default:
 		return fmt.Errorf("llm.reasoning_effort 仅支持 low / high / max,当前为 %q", l.ReasoningEffort)
-	}
-	if l.ReasoningEffort != "" && l.Thinking != ThinkingEnabled {
-		return fmt.Errorf("llm.reasoning_effort 只在 llm.thinking 为 %s 时生效", ThinkingEnabled)
 	}
 	return nil
 }

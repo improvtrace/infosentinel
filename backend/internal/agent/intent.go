@@ -27,8 +27,10 @@ type Group struct {
 
 // PlanGroups performs intent grouping on all topics linked to a subscription. A single topic becomes
 // a group directly; with multiple topics it makes one model call without tools, whose output is the
-// grouping by similarity of collection intent. A parse failure is retried once; if it fails again,
-// an error is returned and the caller decides the fallback strategy (one topic per group).
+// grouping by similarity of collection intent. The structured result is requested through JSON
+// Output (response_format), falling back to plain prompting when the server rejects the parameter.
+// A parse failure is retried once with the problems fed back; if it fails again, an error is
+// returned and the caller decides the fallback strategy (one topic per group).
 func PlanGroups(ctx context.Context, cfg *repository.Config, apiKey string, topics []repository.Topic) ([]Group, error) {
 	if len(topics) == 0 {
 		return nil, fmt.Errorf("no topics to group")
@@ -36,47 +38,73 @@ func PlanGroups(ctx context.Context, cfg *repository.Config, apiKey string, topi
 	if len(topics) == 1 {
 		return []Group{{Name: topics[0].Name, Topics: topics}}, nil
 	}
-	cm, err := NewChatModel(ctx, cfg, apiKey)
+	cm, err := newChatModel(ctx, cfg, apiKey, true)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
+	msgs := []*schema.Message{
+		{Role: schema.System, Content: intentSystemPrompt()},
+		{Role: schema.User, Content: renderIntentInput(topics, now)},
+	}
+	jsonMode := true
 	var lastErr error
-	for attempt := 0; attempt < 2; attempt++ {
-		out, err := cm.Generate(ctx, []*schema.Message{
-			{Role: schema.System, Content: intentSystemPrompt(now)},
-			{Role: schema.User, Content: renderIntentInput(topics)},
-		})
+	for attempts := 0; attempts < 2; {
+		out, err := cm.Generate(ctx, msgs)
 		if err != nil {
+			if jsonMode && isBadRequest(err) {
+				// The server does not accept response_format: rebuild the model without it and rely
+				// on the prompt alone; this attempt does not count as a retry
+				jsonMode = false
+				if cm, err = newChatModel(ctx, cfg, apiKey, false); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			return nil, fmt.Errorf("intent analysis call failed: %w", err)
 		}
+		if out == nil || strings.TrimSpace(out.Content) == "" {
+			lastErr = fmt.Errorf("model returned no content")
+			attempts++
+			continue
+		}
+
 		groups, err := parseIntents(out.Content, topics)
 		if err == nil {
 			return groups, nil
 		}
 		lastErr = err
+		attempts++
+		if attempts < 2 {
+			// Tell the model all the problems at once so that it can fix them and resubmit
+			msgs = append(msgs,
+				&schema.Message{Role: schema.Assistant, Content: out.Content},
+				&schema.Message{Role: schema.User, Content: "分组结果不可用,请修正以下问题后重新输出完整的分组:\n" + err.Error()},
+			)
+		}
 	}
 	return nil, fmt.Errorf("intent analysis result is unusable: %w", lastErr)
 }
 
-// intentSystemPrompt builds the system prompt for intent analysis: grouping topics by similarity of collection intent.
-func intentSystemPrompt(now time.Time) string {
-	return fmt.Sprintf(`你是一名情报采集编排专家。今天是 %s。
-给定一次订阅执行所关联的全部主题(每个主题是一段采集指令),请分析各主题的采集意图,
+// intentSystemPrompt builds the system prompt for intent analysis: grouping topics by similarity of
+// collection intent. The content holds no date: the current date goes into the user message, which
+// keeps the prompt stable across runs for the server-side prefix cache.
+func intentSystemPrompt() string {
+	return `你是一名情报采集编排专家。给定一次订阅执行所关联的全部主题(每个主题是一段采集指令),请分析各主题的采集意图,
 按意图相近程度把它们划分为一到多个分组:
 - 采集意图相近、信息来源重叠的主题合为一组,以便单次采集同时覆盖,避免重复劳动;
 - 意图独立、互不相关的主题各自单独成组,不要为凑组而强行合并;
 - 每个主题必须且只能出现在一个分组中,所有主题都要被分配。
 严格只输出 JSON(不输出任何其他文字,不包代码围栏),格式如下,
 topics 只能使用输入给出的主题名,不得改写:
-{"groups":[{"name":"分组名(意图概括,10字以内)","goal":"本组共同的采集意图,一句话","topics":["主题名",...]}]}`,
-		now.Format("2006-01-02"))
+{"groups":[{"name":"分组名(意图概括,10字以内)","goal":"本组共同的采集意图,一句话","topics":["主题名",...]}]}`
 }
 
-// renderIntentInput concatenates the topic list into the input material for intent analysis.
-func renderIntentInput(topics []repository.Topic) string {
+// renderIntentInput concatenates the topic list into the input material for intent analysis; the
+// current date leads the message (see intentSystemPrompt).
+func renderIntentInput(topics []repository.Topic, now time.Time) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "请对以下 %d 个主题做意图分组:\n\n", len(topics))
+	fmt.Fprintf(&b, "请对以下 %d 个主题做意图分组(今天是 %s):\n\n", len(topics), now.Format("2006-01-02"))
 	for _, t := range topics {
 		fmt.Fprintf(&b, "=== 主题:%s ===\n%s\n\n", t.Name, t.Prompt)
 	}

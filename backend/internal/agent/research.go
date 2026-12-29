@@ -121,6 +121,9 @@ func Research(ctx context.Context, cfg *repository.Config, opt ResearchOptions) 
 	if out == nil || strings.TrimSpace(out.Content) == "" {
 		return nil, fmt.Errorf("model returned an empty report")
 	}
+	if err := checkFinish(out); err != nil {
+		return nil, err
+	}
 	logResearchBudget(opt.Log, lp)
 	logResearch(opt.Log, out, time.Since(start))
 

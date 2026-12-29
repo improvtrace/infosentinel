@@ -74,8 +74,18 @@ RSS 地址、筛选阈值等直接写在主题 prompt 里、经工具参数传�
 | 字段 | 默认值 | 说明 |
 |---|---|---|
 | `base_url` | `https://api.deepseek.com` | 智谱 `https://open.bigmodel.cn/api/paas/v4`、OpenAI `https://api.openai.com/v1`、方舟 `https://ark.cn-beijing.volces.com/api/v3` |
-| `model` | `deepseek-chat` | 模型名 |
-| `temperature` / `timeout_sec` / `max_step` | 0.3 / 300 / 25 | 采样温度 / 单次模型请求超时(秒,仅作用于单次请求,整轮任务无额外总超时)/ agent 最大循环步数:一步 = 一个图节点,每轮工具调用占 2 步(模型 + 工具),25 ≈ 12 轮;预算耗尽时自动收尾产出报告,不会失败 |
+| `model` | `deepseek-flash` | 模型名;`deepseek-chat` / `deepseek-reasoner` 是已停用的旧名(2026-04-24 公告) |
+| `reasoning_effort` | `high` | 思考强度:`low` / `high` / `max`;思考模式始终开启并显式下发,旧库空值加载时补默认值 |
+| `timeout_sec` / `max_step` | 300 / 25 | 单次模型请求超时(秒,仅作用于单次请求,整轮任务无额外总超时)/ agent 最大循环步数:一步 = 一个图节点,每轮工具调用占 2 步(模型 + 工具),25 ≈ 12 轮;预算耗尽时自动收尾产出报告,不会失败 |
+
+不暴露 `temperature` 与 `thinking` 开关:思考模式下温度不生效,而思考对工具循环质量的影响远大于采样温度;
+两者由程序固定(`thinking: enabled`),只保留思考强度一个调节项。代价是 OpenAI 官方端点不认识 `thinking`
+字段(请求会被拒绝),该端点本就不支持这套参数。思考开启后每一步都会推理,耗时与费用明显高于关闭状态;
+日常采集可把强度调到 `low`。
+
+结构化输出(索引计划、意图分组)通过 `response_format: json_object`(JSON Output)取得;服务端不认识
+该参数时自动退回纯提示词。旧名模型 `deepseek-chat` 的种子库升级到新版后需要在「全局设置」里把模型改为
+`deepseek-flash`。
 
 API Key 不在模型配置里:在「配置 → 全局设置」中填写并加密保存(名称 `llm.api_key`)。
 

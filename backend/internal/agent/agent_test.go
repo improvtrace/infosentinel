@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,31 +23,26 @@ const chatCompletionBody = `{"id":"chatcmpl-1","object":"chat.completion","creat
 	`"choices":[{"index":0,"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}],` +
 	`"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}`
 
-func TestThinkingFields(t *testing.T) {
+func TestReasoningFields(t *testing.T) {
 	cases := []struct {
 		name string
 		llm  repository.LLMConfig
 		want map[string]any
 	}{
 		{
-			name: "nothing sent when not configured",
+			name: "unset effort falls back to the default",
 			llm:  repository.LLMConfig{},
-			want: nil,
-		},
-		{
-			name: "explicitly disabled",
-			llm:  repository.LLMConfig{Thinking: repository.ThinkingDisabled},
-			want: map[string]any{"thinking": map[string]any{"type": "disabled"}},
-		},
-		{
-			name: "enabled with reasoning effort",
-			llm:  repository.LLMConfig{Thinking: repository.ThinkingEnabled, ReasoningEffort: "high"},
 			want: map[string]any{"thinking": map[string]any{"type": "enabled"}, "reasoning_effort": "high"},
+		},
+		{
+			name: "configured effort is sent as is",
+			llm:  repository.LLMConfig{ReasoningEffort: repository.EffortLow},
+			want: map[string]any{"thinking": map[string]any{"type": "enabled"}, "reasoning_effort": "low"},
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := thinkingFields(tc.llm)
+			got := reasoningFields(tc.llm)
 			gotJSON, err := json.Marshal(got)
 			if err != nil {
 				t.Fatalf("marshal result: %v", err)
@@ -56,50 +52,54 @@ func TestThinkingFields(t *testing.T) {
 				t.Fatalf("marshal expected value: %v", err)
 			}
 			if string(gotJSON) != string(wantJSON) {
-				t.Errorf("thinkingFields() = %s, want %s", gotJSON, wantJSON)
+				t.Errorf("reasoningFields() = %s, want %s", gotJSON, wantJSON)
 			}
 		})
 	}
 }
 
-// TestNewChatModelSendsThinking verifies that the thinking mode config really lands in the request body:
-// services differ in how tolerant they are of unknown parameters, so these two fields should only
-// appear when they are configured explicitly.
-func TestNewChatModelSendsThinking(t *testing.T) {
+// TestNewChatModelSendsReasoning verifies that the reasoning config really lands in the request body:
+// thinking mode is always requested explicitly, with the configured effort, and no temperature is
+// sent (thinking mode ignores it anyway).
+func TestNewChatModelSendsReasoning(t *testing.T) {
 	cases := []struct {
 		name        string
 		llm         repository.LLMConfig
-		wantBodySub string
+		wantBodySub []string
 		notWant     []string
 	}{
 		{
-			name:        "explicit config present in request body",
-			llm:         repository.LLMConfig{Thinking: repository.ThinkingEnabled, ReasoningEffort: "low"},
-			wantBodySub: `"thinking":{"type":"enabled"}`,
-			notWant:     nil,
+			name:        "explicit effort present in request body",
+			llm:         repository.LLMConfig{ReasoningEffort: "low"},
+			wantBodySub: []string{`"thinking":{"type":"enabled"}`, `"reasoning_effort":"low"`},
 		},
 		{
-			name:    "not configured, absent from request body",
-			llm:     repository.LLMConfig{},
-			notWant: []string{"thinking", "reasoning_effort"},
+			name:        "unset effort falls back to the default",
+			llm:         repository.LLMConfig{},
+			wantBodySub: []string{`"thinking":{"type":"enabled"}`, `"reasoning_effort":"high"`},
+		},
+		{
+			name:    "temperature is never sent",
+			llm:     repository.LLMConfig{ReasoningEffort: "max"},
+			notWant: []string{"temperature"},
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-				// The goroutine serving the request is not the goroutine that asserts, so the request body
-				// is passed over a channel
-				bodies := make(chan []byte, 1)
-				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					raw, err := io.ReadAll(r.Body)
-					if err != nil {
-						t.Errorf("read request body: %v", err)
-					}
-					bodies <- raw
-					w.Header().Set("Content-Type", "application/json")
-					if _, err := io.WriteString(w, chatCompletionBody); err != nil {
-						t.Errorf("write response: %v", err)
-					}
-				}))
+			// The goroutine serving the request is not the goroutine that asserts, so the request body
+			// is passed over a channel
+			bodies := make(chan []byte, 1)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Errorf("read request body: %v", err)
+				}
+				bodies <- raw
+				w.Header().Set("Content-Type", "application/json")
+				if _, err := io.WriteString(w, chatCompletionBody); err != nil {
+					t.Errorf("write response: %v", err)
+				}
+			}))
 			defer srv.Close()
 
 			cfg := &repository.Config{LLM: tc.llm}
@@ -117,11 +117,10 @@ func TestNewChatModelSendsThinking(t *testing.T) {
 			if len(body) == 0 {
 				t.Fatal("test server received no request")
 			}
-			if tc.wantBodySub != "" && !strings.Contains(string(body), tc.wantBodySub) {
-				t.Errorf("request body %s does not contain %s", body, tc.wantBodySub)
-			}
-			if tc.llm.ReasoningEffort != "" && !strings.Contains(string(body), `"reasoning_effort":"low"`) {
-				t.Errorf("request body %s does not contain reasoning_effort", body)
+			for _, want := range tc.wantBodySub {
+				if !strings.Contains(string(body), want) {
+					t.Errorf("request body %s does not contain %s", body, want)
+				}
 			}
 			for _, unwanted := range tc.notWant {
 				if strings.Contains(string(body), unwanted) {
@@ -330,7 +329,7 @@ func TestKickoffMessage(t *testing.T) {
 }
 
 func TestSynthesisSystemPrompt(t *testing.T) {
-	got := synthesisSystemPrompt("按重要性排序合并", time.Date(2026, 11, 11, 8, 0, 0, 0, time.UTC))
+	got := synthesisSystemPrompt("按重要性排序合并")
 	for _, want := range []string{
 		"资讯编辑",
 		"按重要性排序合并", // 订阅的合成提示词原文注入
@@ -338,24 +337,29 @@ func TestSynthesisSystemPrompt(t *testing.T) {
 		"HTML 正文片段", // HTML 输出契约
 		"<script>",  // 危险标签禁令
 		"代码围栏",      // 禁止围栏包裹全文
-		"2026-11-11",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("合成系统提示词缺少 %q", want)
 		}
 	}
+	// 日期放在用户消息里:系统提示词保持稳定,才能命中前缀缓存
+	if today := time.Now().Format("2006-01-02"); strings.Contains(got, today) {
+		t.Errorf("合成系统提示词不应包含日期 %q", today)
+	}
 }
 
 func TestRenderParts(t *testing.T) {
+	now := time.Date(2026, 11, 11, 8, 0, 0, 0, time.UTC)
 	parts := []*Digest{
 		{Subject: "AI 周报", Body: "## 模型\n- A 发布"},
 		{Subject: "Go 动态", Body: "## Go\n- B 发布"},
 	}
-	got := renderParts(parts)
+	got := renderParts(parts, now)
 	for _, want := range []string{
 		"2 份主题报告",
-		"AI 周报", // 每份报告的标题
-		"## 模型", // 每份报告的正文
+		"2026-11-11", // 当前日期由用户消息提供(系统提示词保持稳定)
+		"AI 周报",      // 每份报告的标题
+		"## 模型",      // 每份报告的正文
 		"Go 动态",
 		"--- 第 1 份报告 ---",
 		"--- 第 2 份报告 ---",
@@ -393,6 +397,123 @@ func TestPlanGroupsSingleTopicShortCircuits(t *testing.T) {
 	}
 	if _, err := PlanGroups(context.Background(), &repository.Config{}, "", nil); err == nil {
 		t.Error("空主题列表应报错")
+	}
+}
+
+// intentServer is a minimal model double for intent grouping: it replies with the scripted bodies
+// in order and records every request.
+type intentServer struct {
+	mu       sync.Mutex
+	bodies   []string
+	requests []map[string]any
+	srv      *httptest.Server
+}
+
+func newIntentServer(t *testing.T, bodies ...string) *intentServer {
+	t.Helper()
+	s := &intentServer{bodies: bodies}
+	s.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode request body: %v", err)
+		}
+		s.mu.Lock()
+		s.requests = append(s.requests, body)
+		raw := `{"error":{"message":"rejected"}}`
+		status := http.StatusInternalServerError
+		if len(s.bodies) > 0 {
+			status = http.StatusOK
+			raw, s.bodies = s.bodies[0], s.bodies[1:]
+		}
+		s.mu.Unlock()
+
+		if status != http.StatusOK {
+			http.Error(w, raw, status)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(map[string]any{
+			"id": "chatcmpl-1", "object": "chat.completion", "created": 1700000000, "model": "m",
+			"choices": []map[string]any{{"index": 0, "message": map[string]any{"role": "assistant", "content": raw}, "finish_reason": "stop"}},
+			"usage":   map[string]any{"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+		}); err != nil {
+			t.Errorf("write response: %v", err)
+		}
+	}))
+	t.Cleanup(s.srv.Close)
+	return s
+}
+
+func (s *intentServer) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.requests)
+}
+
+func (s *intentServer) request(t *testing.T, i int) map[string]any {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.requests[i]
+}
+
+// intentTopics is two topics to group; the model is expected to merge them into one group.
+var intentTopics = []repository.Topic{
+	{Name: "alpha", Prompt: "关注 alpha"},
+	{Name: "beta", Prompt: "关注 beta"},
+}
+
+const validIntentJSON = `{"groups":[{"name":"合并组","goal":"一起采集","topics":["alpha","beta"]}]}`
+
+func TestPlanGroupsUsesJSONOutput(t *testing.T) {
+	srv := newIntentServer(t, validIntentJSON)
+
+	groups, err := PlanGroups(t.Context(), planConfig(srv.srv.URL), "k", intentTopics)
+	if err != nil {
+		t.Fatalf("PlanGroups: %v", err)
+	}
+	if len(groups) != 1 || groups[0].Name != "合并组" || len(groups[0].Topics) != 2 {
+		t.Errorf("groups = %+v, want one merged group", groups)
+	}
+
+	req := srv.request(t, 0)
+	if _, has := req["tools"]; has {
+		t.Errorf("no tools should be sent for intent grouping: %v", req["tools"])
+	}
+	format, _ := req["response_format"].(map[string]any)
+	if format["type"] != "json_object" {
+		t.Errorf("response_format should request a JSON object, got %v", req["response_format"])
+	}
+	// 日期只出现在用户消息里,系统提示词保持稳定
+	system := messagesOf(t, req)[0]["content"].(string)
+	user := messagesOf(t, req)[1]["content"].(string)
+	if today := time.Now().Format("2006-01-02"); strings.Contains(system, today) || !strings.Contains(user, today) {
+		t.Errorf("date should be in the user message, system = %q, user = %q", system, user)
+	}
+}
+
+func TestPlanGroupsRetriesWithProblems(t *testing.T) {
+	// The first grouping drops a topic; the retry receives the problem and succeeds
+	bad := `{"groups":[{"name":"g","goal":"","topics":["alpha"]}]}`
+	srv := newIntentServer(t, bad, validIntentJSON)
+
+	groups, err := PlanGroups(t.Context(), planConfig(srv.srv.URL), "k", intentTopics)
+	if err != nil {
+		t.Fatalf("PlanGroups: %v", err)
+	}
+	if len(groups) != 1 || len(groups[0].Topics) != 2 {
+		t.Errorf("groups = %+v, want the fixed grouping", groups)
+	}
+	if n := srv.count(); n != 2 {
+		t.Fatalf("want 2 requests, got %d", n)
+	}
+	// The retry carries the earlier conversation plus the problem list
+	msgs := messagesOf(t, srv.request(t, 1))
+	if len(msgs) != 4 {
+		t.Fatalf("the retry should carry 4 messages, got %d", len(msgs))
+	}
+	if feedback, _ := msgs[3]["content"].(string); !strings.Contains(feedback, "not assigned to any group") {
+		t.Errorf("the problem list should name the missing topic, got %q", feedback)
 	}
 }
 
