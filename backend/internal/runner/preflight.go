@@ -118,11 +118,13 @@ func (r *Runner) checkLLM(ctx context.Context) Check {
 	return passed(CheckLLM, start)
 }
 
-// checkSearch 逐个提供方用一次最小查询验证搜索服务;缺密钥的标记为跳过。
+// checkSearch verifies each search endpoint with one minimal query, named by
+// its identifier (the first endpoint of a type carries the type as its name);
+// an endpoint without a key is reported as skipped.
 func (r *Runner) checkSearch(ctx context.Context) []Check {
 	checks := make([]Check, 0, len(r.cfg.Search.Providers))
 	for _, p := range r.cfg.Search.Providers {
-		name := CheckSearch + "(" + p.Type + ")"
+		name := CheckSearch + "(" + p.Name + ")"
 		key, err := r.secrets.SearchAPIKey(ctx, p, r.cfg.LLM.BaseURL)
 		if err != nil {
 			checks = append(checks, Check{Name: name, Message: "解析密钥失败: " + err.Error()})

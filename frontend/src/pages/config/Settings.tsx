@@ -46,8 +46,9 @@ const INBOUND_DEFAULTS: InboundConfig = {
 // spacePasswordName matches config.SpacePasswordName in the backend: the password name for each space.
 const spacePasswordName = (space: string) => `storage.${space}.password`
 
-// searchKeyName matches config.SearchAPIKeyName in the backend: the key name for each provider type.
-const searchKeyName = (provider: SearchProviderConfig) => `search.${provider.type}.api_key`
+// searchKeyName matches config.SearchAPIKeyName in the backend: the key name of one
+// endpoint, derived from its identifier. An endpoint not saved yet has neither.
+const searchKeyName = (provider: SearchProviderConfig) => `search.${provider.name}.api_key`
 
 // sameHost 比较两个地址的主机是否相同(不区分大小写);与后端判断"能否复用模型密钥"的规则一致。
 const sameHost = (a: string, b: string) => {
@@ -86,7 +87,7 @@ export default function Settings() {
   const [llmKey, setLlmKey] = useState('')
   const [smtpPass, setSmtpPass] = useState('')
   const [imapPass, setImapPass] = useState('')
-  const [searchKey, setSearchKey] = useState('')
+  const [searchKeys, setSearchKeys] = useState<Record<number, string>>({})
   const [spacePasses, setSpacePasses] = useState<Record<string, string>>({})
   const [testTo, setTestTo] = useState('')
   const [saving, setSaving] = useState('')
@@ -112,11 +113,6 @@ export default function Settings() {
   // save 保存分区设置;表单中输入的密钥随请求体一并提交,由后端加密落库
   const save = async (section: Section) => {
     if (!s) return false
-    // 搜索密钥归属于第一个提供方:没有提供方时密钥无处落库
-    if (section === 'search' && searchKey.trim() !== '' && s.search.providers.length === 0) {
-      toast.err('请先添加搜索服务提供方,再填写密钥')
-      return false
-    }
     setSaving(section)
     try {
       let body: Record<string, unknown> = { ...s[section] }
@@ -133,9 +129,13 @@ export default function Settings() {
         body.secret = imapPass
         submittedPasswords = [imapPass]
       }
-      if (section === 'search' && searchKey.trim() !== '') {
-        body.secret = searchKey
-        submittedPasswords = [searchKey]
+      if (section === 'search') {
+        // Keys belong to endpoints: each typed key is submitted by the position of
+        // its endpoint (1-based, as the cards are numbered); endpoints without a
+        // typed key keep their stored one.
+        const entries = searchKeyEntries()
+        if (entries.length > 0) body.secrets = Object.fromEntries(entries)
+        submittedPasswords = entries.map(([, v]) => v)
       }
       if (section === 'storage') {
         // 逐空间密码:非空的随本次保存提交,空值不动已存密钥
@@ -154,7 +154,7 @@ export default function Settings() {
         if (section === 'llm') setLlmKey('')
         if (section === 'mailer') setSmtpPass('')
         if (section === 'inbound') setImapPass('')
-        if (section === 'search') setSearchKey('')
+        if (section === 'search') setSearchKeys({})
         if (section === 'storage') setSpacePasses({})
         load() // 刷新"已配置"徽标
       }
@@ -167,16 +167,24 @@ export default function Settings() {
     }
   }
 
+  // searchKeyEntries returns the typed search keys as [position, key] pairs; a position
+  // is the 1-based index of the endpoint in the list, matching the card numbering.
+  const searchKeyEntries = () =>
+    Object.entries(searchKeys)
+      .filter(([, v]) => v.trim() !== '')
+      .map(([i, v]) => [String(Number(i) + 1), v] as const)
+
   // test 用表单当前值做同步测试(不落库):表单密钥非空时优先使用,空则回退已保存密钥
   const test = async (kind: 'llm' | 'mailer' | 'search' | 'inbound') => {
     if (!s) return
     setTesting(kind)
     try {
+      const searchEntries = searchKeyEntries()
       const body =
         kind === 'llm'
           ? { config: s.llm, secret: llmKey }
           : kind === 'search'
-            ? { config: s.search, secret: searchKey }
+            ? { config: s.search, ...(searchEntries.length > 0 && { secrets: Object.fromEntries(searchEntries) }) }
             : kind === 'inbound'
               ? { config: s.inbound, secret: imapPass }
               : { config: s.mailer, secret: smtpPass, to: testTo.trim() }
@@ -275,11 +283,23 @@ export default function Settings() {
     setS((prev) => (prev ? { ...prev, search: { providers: [...prev.search.providers, newProvider()] } } : prev))
   }
 
+  const updateSearchKey = (i: number, value: string) => setSearchKeys((prev) => ({ ...prev, [i]: value }))
+
   const removeProvider = (i: number) => {
-    if (!window.confirm(`删除搜索服务提供方 ${i + 1}?`)) return
+    if (!window.confirm(`删除搜索服务提供方 ${i + 1}?保存后它自己的密钥会一并删除`)) return
     setS((prev) => {
       if (!prev) return prev
       return { ...prev, search: { providers: prev.search.providers.filter((_, j) => j !== i) } }
+    })
+    // Typed keys follow their endpoint: the positions after the removed one shift up by one.
+    setSearchKeys((prev) => {
+      const next: Record<number, string> = {}
+      Object.entries(prev).forEach(([k, v]) => {
+        const idx = Number(k)
+        if (idx < i) next[idx] = v
+        else if (idx > i) next[idx - 1] = v
+      })
+      return next
     })
   }
 
@@ -395,10 +415,6 @@ export default function Settings() {
 
   if (!s) return <div className="empty mt-6">加载中…</div>
 
-  // 搜索密钥归属于第一个提供方;它的地址与模型服务相同时不需要单独的密钥
-  const firstProvider = s.search.providers[0]
-  const reusesLLMKey = !!firstProvider && sameHost(firstProvider.base_url, s.llm.base_url)
-
   return (
     <div>
       <Section title="模型(OpenAI 兼容协议)">
@@ -479,7 +495,7 @@ export default function Settings() {
       <Section title="搜索服务(执行时联网检索的渠道)">
         <div className="flex flex-col gap-4">
           {s.search.providers.map((p, i) => (
-            <div key={i} className="card p-5">
+            <div key={i} className="card p-5" role="group" aria-label={`提供方 ${i + 1}`}>
               <div className="flex items-center justify-between mb-3">
                 <h3 className="m-0 text-[13.5px] font-semibold">提供方 {i + 1}</h3>
                 {/* 后端要求至少保留一个提供方:只剩一个时不提供删除 */}
@@ -506,22 +522,21 @@ export default function Settings() {
                   />
                 </div>
               </div>
+              {/* The key belongs to the endpoint itself; when its address shares the host of
+                  the model service, the model API key is the last resort without a saved key. */}
+              <div className="mt-4">
+                {secretRow(searchKeyName(p), 'API Key', 'sk-...', searchKeys[i] ?? '', (v) => updateSearchKey(i, v))}
+                <p className="field-hint">
+                  未单独保存密钥时回退同类型提供方的默认密钥;
+                  {sameHost(p.base_url, s.llm.base_url)
+                    ? '该地址与模型服务相同,再回退模型 API Key'
+                    : '该地址与模型服务不同,需要单独填写'}
+                </p>
+              </div>
             </div>
           ))}
 
-          {firstProvider ? (
-            <div className="card p-5">
-              {secretRow(searchKeyName(firstProvider), '搜索服务 API Key', 'sk-...', searchKey, setSearchKey)}
-              <p className="field-hint">
-                密钥归属于提供方 1;
-                {reusesLLMKey
-                  ? '该地址与模型服务相同,未单独保存密钥时直接复用模型 API Key'
-                  : '该地址与模型服务不同,需要单独填写密钥'}
-              </p>
-            </div>
-          ) : (
-            <div className="empty">尚无搜索提供方,请先添加</div>
-          )}
+          {s.search.providers.length === 0 && <div className="empty">尚无搜索提供方,请先添加</div>}
         </div>
         <div className="mt-4 flex gap-2 items-center flex-wrap">
           <button className="btn btn-ghost" onClick={addProvider}>+ 添加提供方</button>

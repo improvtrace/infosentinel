@@ -205,6 +205,72 @@ func TestFinalizeBackfillsDefaultSearch(t *testing.T) {
 	if p.Type != SearchProviderDeepSeek || p.BaseURL != DefaultSearchBaseURL {
 		t.Errorf("默认提供方不符: %+v", p)
 	}
+	// The default endpoint is named after its type, so the key stored by the old
+	// type-keyed scheme (search.deepseek.api_key) stays its own key.
+	if p.Name != SearchProviderDeepSeek {
+		t.Errorf("default provider name = %q, want %q", p.Name, SearchProviderDeepSeek)
+	}
+}
+
+func TestFinalizeAssignsProviderNames(t *testing.T) {
+	deepseek := func(url string) SearchProviderConfig {
+		return SearchProviderConfig{Type: SearchProviderDeepSeek, BaseURL: url}
+	}
+	cases := []struct {
+		name      string
+		providers []SearchProviderConfig
+		want      []string
+	}{
+		{"legacy list is named after the type, in order",
+			[]SearchProviderConfig{deepseek("https://a.example.com"), deepseek("https://b.example.com")},
+			[]string{"deepseek", "deepseek-2"}},
+		{"existing names are kept and a nameless endpoint avoids them",
+			[]SearchProviderConfig{{Name: "deepseek-2", Type: SearchProviderDeepSeek, BaseURL: "https://a.example.com"}, deepseek("https://b.example.com")},
+			[]string{"deepseek-2", "deepseek"}},
+		{"a candidate taken by another endpoint is skipped",
+			[]SearchProviderConfig{{Name: "deepseek-2", Type: SearchProviderDeepSeek, BaseURL: "https://a.example.com"}, deepseek("https://b.example.com"), deepseek("https://c.example.com")},
+			[]string{"deepseek-2", "deepseek", "deepseek-3"}},
+		{"an unusable type falls back to provider",
+			[]SearchProviderConfig{{Type: "Not A Type", BaseURL: "https://a.example.com"}},
+			[]string{"provider"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &SearchConfig{Providers: tc.providers}
+			cfg.finalize()
+			got := make([]string, 0, len(cfg.Providers))
+			for _, p := range cfg.Providers {
+				got = append(got, p.Name)
+			}
+			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Errorf("names = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestValidateRejectsProviderNames(t *testing.T) {
+	deepseek := "https://search.example.com"
+	cases := []struct {
+		name      string
+		providers []SearchProviderConfig
+		want      string
+	}{
+		{"duplicate name",
+			[]SearchProviderConfig{{Name: "relay", Type: SearchProviderDeepSeek, BaseURL: deepseek}, {Name: "relay", Type: SearchProviderDeepSeek, BaseURL: deepseek}},
+			"already used by another provider"},
+		{"name outside the pattern",
+			[]SearchProviderConfig{{Name: "Relay Key", Type: SearchProviderDeepSeek, BaseURL: deepseek}},
+			"must match " + providerNamePattern},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := (&SearchConfig{Providers: tc.providers}).Validate()
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Validate() = %v, want an error containing %q", err, tc.want)
+			}
+		})
+	}
 }
 
 func TestValidateThinking(t *testing.T) {

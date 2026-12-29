@@ -77,8 +77,9 @@ config.yaml(引导)                      Web 界面(frontend)
   是内置默认值的唯一来源;去重状态目录等部署路径由引导配置 `config.yaml` 提供,
   站内信报告写入产物空间(见 artifact);`migrate` 子命令同样生效
 - **敏感数据表**:`secrets` —— value 为 AES-256-GCM 密文(`v1:` 前缀),明文不落库;
-  名称约定 `llm.api_key` / `smtp.password` / `imap.password` / `storage.<空间名>.password`(SFTP/FTP 逐空间密码,
-  缺失时回退旧版全局 `storage.password`)。
+  名称约定 `llm.api_key` / `smtp.password` / `imap.password` / `search.<接入点标识>.api_key` / `storage.<空间名>.password`
+  (SFTP/FTP 逐空间密码,缺失时回退旧版全局 `storage.password`;搜索接入点的密钥缺失时回退同类型默认密钥
+  `search.<类型>.api_key`,再回退同主机的 `llm.api_key`)。
   数据库密文是唯一来源(不读环境变量),主密钥为引导层环境变量 `INFOSENTINEL_ENCRYPT_KEY`;
   旧库中 `mailer.type=dryrun` 在 `Finalize()` 归一化为 `站内信`,旧库单空间扁平 storage JSON
   在 `Finalize()` 包装为 `spaces[]` 列表

@@ -26,9 +26,12 @@ func SpacePasswordName(space string) string {
 	return "storage." + space + ".password"
 }
 
-// SearchAPIKeyName 返回某个搜索服务提供方的密钥名。
-func SearchAPIKeyName(providerType string) string {
-	return "search." + providerType + ".api_key"
+// SearchAPIKeyName returns the key name of one search endpoint. The identifier
+// of an endpoint is its name; when that is the type (as for the first endpoint
+// of a type), the same name is the type-level default key that the old
+// type-keyed scheme stored.
+func SearchAPIKeyName(providerName string) string {
+	return "search." + providerName + ".api_key"
 }
 
 // Resolver 解析运行时敏感数据:仅从数据库密文读取(AES-GCM)。
@@ -38,7 +41,8 @@ func SearchAPIKeyName(providerType string) string {
 //   - smtp.password              SMTP 授权码
 //   - imap.password              收信邮箱(回信深研)的 IMAP 密码/授权码
 //   - storage.<space>.password   某产物空间的 SFTP/FTP 登录密码(回退 storage.password)
-//   - search.<type>.api_key      某搜索服务提供方的密钥(与模型服务同主机时回退 llm.api_key)
+//   - search.<name>.api_key      the key of one search endpoint (falls back to the
+//     type-level default search.<type>.api_key, then to llm.api_key on the same host)
 //
 // 业务配置不读环境变量,Web 界面“全局设置”是唯一入口;
 // 写入的值加密存储于数据库(主密钥为引导层的 INFOSENTINEL_ENCRYPT_KEY)。
@@ -89,16 +93,33 @@ func (r *Resolver) StoragePassword(ctx context.Context, space, override string) 
 	return r.ResolveWith(ctx, NameStoragePassword, "SFTP/FTP 密码", "", false)
 }
 
-// SearchAPIKey 返回某个搜索服务提供方的密钥:优先逐提供方密文 search.<type>.api_key;
-// 提供方与模型服务同主机时回退 llm.api_key(同一账号,无需重复录入)。
-// 都没有时返回空串:搜索只是采集渠道之一,缺密钥不应阻止其余流程。
+// SearchAPIKey returns the key of one search endpoint, falling back in order:
+//  1. the endpoint's own ciphertext, search.<name>.api_key;
+//  2. the type-level default, search.<type>.api_key. The old scheme stored one
+//     key per type, so the other endpoints of that type keep sharing it after
+//     the upgrade and need no re-entry (the first endpoint of a type is named
+//     after the type, so both names are the same for it);
+//  3. llm.api_key when the endpoint has the same host as the model service
+//     (same account, no need to enter the key twice).
+//
+// It returns an empty string when none exists: search is only one of the
+// collection channels, and a missing key must not block the rest of a run.
 func (r *Resolver) SearchAPIKey(ctx context.Context, provider repository.SearchProviderConfig, llmBaseURL string) (string, error) {
-	v, err := r.ResolveWith(ctx, SearchAPIKeyName(provider.Type), "搜索服务 API Key", "", false)
+	v, err := r.ResolveWith(ctx, SearchAPIKeyName(provider.Name), "搜索服务 API Key", "", false)
 	if err != nil {
 		return "", err
 	}
 	if v != "" {
 		return v, nil
+	}
+	if provider.Name != provider.Type {
+		v, err = r.ResolveWith(ctx, SearchAPIKeyName(provider.Type), "搜索服务 API Key", "", false)
+		if err != nil {
+			return "", err
+		}
+		if v != "" {
+			return v, nil
+		}
 	}
 	if !sameHost(provider.BaseURL, llmBaseURL) {
 		return "", nil

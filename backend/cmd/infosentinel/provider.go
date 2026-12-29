@@ -289,14 +289,16 @@ func newApp(
 			return nil
 		},
 		Preflight: func() *runner.PreflightReport { return lastPreflight.Load() },
-		TestSearch: func(ctx context.Context, scfg repository.SearchConfig, secret string) (string, error) {
+		TestSearch: func(ctx context.Context, scfg repository.SearchConfig, keys map[int]string) (string, error) {
 			mu.Lock()
 			c := curCfg
 			mu.Unlock()
-			// 表单值不落库:用临时配置构建搜索链,表单密钥用于第一个提供方
+			// The form values are not persisted: the chain is built from a temporary
+			// config, and each key typed in the form replaces the stored key of its
+			// endpoint.
 			probe := *c
 			probe.Search = scfg
-			dep := runner.SearchDeps{Cfg: &probe, Secrets: secrets, SecretOverride: strings.TrimSpace(secret)}
+			dep := runner.SearchDeps{Cfg: &probe, Secrets: secrets, SecretOverrides: keys}
 			chain, err := runner.BuildSearchChain(ctx, dep)
 			if err != nil {
 				return "", err

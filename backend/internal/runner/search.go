@@ -20,8 +20,10 @@ type SearchDeps struct {
 	Secrets *config.Resolver
 	// Log 记录被跳过的提供方;可为 nil。
 	Log *klog.Helper
-	// SecretOverride 非空时作为第一个提供方的密钥(设置页的连通性测试,不落库)。
-	SecretOverride string
+	// SecretOverrides maps the index of a provider to a key typed in the settings
+	// form (the connectivity test, not persisted); it replaces the stored key
+	// of that provider. May be nil.
+	SecretOverrides map[int]string
 }
 
 // BuildSearchChain 按配置构建搜索提供方链。熔断以调用方的作用域为界,
@@ -30,8 +32,8 @@ type SearchDeps struct {
 func BuildSearchChain(ctx context.Context, dep SearchDeps) (*search.Chain, error) {
 	providers := make([]search.Provider, 0, len(dep.Cfg.Search.Providers))
 	for i, p := range dep.Cfg.Search.Providers {
-		key := dep.SecretOverride
-		if key == "" || i > 0 {
+		key := dep.SecretOverrides[i]
+		if key == "" {
 			resolved, err := dep.Secrets.SearchAPIKey(ctx, p, dep.Cfg.LLM.BaseURL)
 			if err != nil {
 				return nil, fmt.Errorf("解析搜索服务密钥(%s): %w", p.Type, err)
@@ -42,7 +44,7 @@ func BuildSearchChain(ctx context.Context, dep SearchDeps) (*search.Chain, error
 		if err != nil {
 			if dep.Log != nil {
 				dep.Log.Warnw("search provider unavailable, skipped",
-					"provider", p.Type, "reason", err.Error())
+					"provider", p.Name, "type", p.Type, "reason", err.Error())
 			}
 			continue
 		}

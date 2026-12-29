@@ -9,6 +9,7 @@ package repository
 import (
 	"fmt"
 	"net/mail"
+	"regexp"
 	"strings"
 	"time"
 
@@ -440,13 +441,24 @@ const (
 	DefaultSearchBaseURL   = search.DefaultDeepSeekBaseURL
 )
 
-// SearchProviderConfig 是一个搜索服务提供方。
+// SearchProviderConfig is one endpoint of the search service.
 type SearchProviderConfig struct {
+	// Name is the stable identifier of the endpoint within the list. The service
+	// generates it when the endpoint is first saved and never shows it in the UI;
+	// the key of the endpoint is stored as search.<name>.api_key, so removing or
+	// reordering other endpoints never moves a key to a different endpoint.
+	Name string `json:"name,omitempty"`
 	// Type 是提供方类型,当前仅支持 deepseek。
 	Type string `json:"type"`
 	// BaseURL 是提供方 API 根地址。
 	BaseURL string `json:"base_url"`
 }
+
+// providerNamePattern limits the identifier of an endpoint: it becomes part of
+// a secret name (search.<name>.api_key).
+const providerNamePattern = `^[a-z0-9][a-z0-9._-]{0,63}$`
+
+var providerNameRe = regexp.MustCompile(providerNamePattern)
 
 // SearchConfig 是网页搜索服务配置:提供方按顺序回退(前一个出错时尝试下一个)。
 type SearchConfig struct {
@@ -454,7 +466,12 @@ type SearchConfig struct {
 	Providers []SearchProviderConfig `json:"providers"`
 }
 
-// finalize 补齐搜索服务配置:未配置任何提供方时回填内置默认(一个 DeepSeek 提供方)。
+// finalize backfills the built-in default when no endpoint is configured (one
+// DeepSeek endpoint) and generates the identifier of endpoints that have none
+// (endpoints stored before identifiers existed). The identifier derives from
+// the type: the first deepseek endpoint is "deepseek", so its key name
+// search.deepseek.api_key is the one the old type-keyed scheme stored, and
+// existing keys keep working after the upgrade.
 func (s *SearchConfig) finalize() {
 	if len(s.Providers) == 0 {
 		s.Providers = []SearchProviderConfig{{
@@ -462,17 +479,60 @@ func (s *SearchConfig) finalize() {
 			BaseURL: DefaultSearchBaseURL,
 		}}
 	}
+	taken := make(map[string]bool, len(s.Providers))
+	for _, p := range s.Providers {
+		if p.Name != "" {
+			taken[p.Name] = true
+		}
+	}
+	for i := range s.Providers {
+		if s.Providers[i].Name == "" {
+			s.Providers[i].Name = nextProviderName(s.Providers[i].Type, taken)
+		}
+	}
+}
+
+// nextProviderName returns the first free identifier derived from base: base
+// itself, then base-2, base-3 and so on. A base that cannot be used (empty or
+// outside the pattern) falls back to "provider"; Validate reports the type.
+func nextProviderName(base string, taken map[string]bool) string {
+	if !providerNameRe.MatchString(base) {
+		base = "provider"
+	}
+	for n := 1; ; n++ {
+		name := base
+		if n > 1 {
+			name = fmt.Sprintf("%s-%d", base, n)
+		}
+		if !taken[name] {
+			taken[name] = true
+			return name
+		}
+	}
 }
 
 // Validate 校验搜索服务配置。
-func (s *SearchConfig) Validate() error {
+func (s SearchConfig) Validate() error {
 	if len(s.Providers) == 0 {
 		return fmt.Errorf("search.providers 不能为空:请至少配置一个搜索服务提供方")
 	}
+	seen := make(map[string]bool, len(s.Providers))
 	for i, p := range s.Providers {
 		if err := p.Validate(); err != nil {
 			return fmt.Errorf("search.providers[%d]: %w", i, err)
 		}
+		// An empty name means "not assigned yet" (Finalize assigns it); a set
+		// name must be usable in a secret name and unique within the list.
+		if p.Name == "" {
+			continue
+		}
+		if !providerNameRe.MatchString(p.Name) {
+			return fmt.Errorf("search.providers[%d].name %q must match %s", i, p.Name, providerNamePattern)
+		}
+		if seen[p.Name] {
+			return fmt.Errorf("search.providers[%d].name %q is already used by another provider", i, p.Name)
+		}
+		seen[p.Name] = true
 	}
 	return nil
 }
