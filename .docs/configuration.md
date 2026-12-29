@@ -75,7 +75,7 @@ RSS 地址、筛选阈值等直接写在主题 prompt 里、经工具参数传�
 |---|---|---|
 | `base_url` | `https://api.deepseek.com` | 智谱 `https://open.bigmodel.cn/api/paas/v4`、OpenAI `https://api.openai.com/v1`、方舟 `https://ark.cn-beijing.volces.com/api/v3` |
 | `model` | `deepseek-chat` | 模型名 |
-| `temperature` / `timeout_sec` / `max_step` | 0.3 / 300 / 25 | 采样温度 / 单次模型请求超时(秒,仅作用于单次请求,整轮任务无额外总超时)/ agent 最大循环步数 |
+| `temperature` / `timeout_sec` / `max_step` | 0.3 / 300 / 25 | 采样温度 / 单次模型请求超时(秒,仅作用于单次请求,整轮任务无额外总超时)/ agent 最大循环步数:一步 = 一个图节点,每轮工具调用占 2 步(模型 + 工具),25 ≈ 12 轮;预算耗尽时自动收尾产出报告,不会失败 |
 
 API Key 不在模型配置里:在「配置 → 全局设置」中填写并加密保存(名称 `llm.api_key`)。
 
@@ -124,7 +124,7 @@ API Key 不在模型配置里:在「配置 → 全局设置」中填写并加密
 | `imap.username` | — | 收信登录名,留空即 `address`;收信邮箱是另一个账号时填写 |
 | `reply.enabled` | `false` | 回信深研开关。要求邮箱渠道已开启 |
 | `reply.poll_interval_sec` | 60 | 收件箱轮询间隔(秒,最少 15) |
-| `reply.max_step` | 30 | 一封回信的调研步数上限(1–100);越大调研越深,耗时与花费也越高 |
+| `reply.max_step` | 30 | 一封回信的调研步数上限(1–100),口径同 `llm.max_step`(30 ≈ 15 轮工具调用);越大调研越深,耗时与花费也越高;预算耗尽时自动收尾产出报告,不会失败 |
 | `reply.reply_to` | — | 回信接收地址;仅当收信邮箱与发件邮箱不同时填写,报告邮件会带上 `Reply-To` |
 
 常见路径只填两项:邮箱地址 + 授权码。服务按下表的域名识别服务商并预填 SMTP / IMAP 服务器,只填空字段,

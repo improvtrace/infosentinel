@@ -69,6 +69,7 @@ const researchSystemPrompt = `你是一名严谨的深度调研分析师。用�
 3. 多角度检索:每个子问题至少换一种说法搜索(中英文关键词都试),同一件事用不同关键词交叉验证。
 4. 深读原文:对最相关的 6-12 个页面用 fetch_webpage 深读,而不是只看摘要;优先一手来源(官方公告、论文、原始数据、权威媒体)。
 5. 注意步数预算:工具调用要克制且有效,不要重复检索同一关键词;某个渠道返回为空或报错就换渠道,不要反复重试。
+   剩余预算会在对话末尾以"(系统提示)"告知,收到后按提示收尾。
 6. 交叉验证与如实陈述:相互矛盾的来源要并列呈现并说明分歧;查不到的内容如实说明,
    禁止编造、臆测或脑补细节;报告中的链接必须原样取自工具返回结果,不得自行拼改 URL。
 
@@ -98,17 +99,19 @@ func Research(ctx context.Context, cfg *repository.Config, opt ResearchOptions) 
 	if err != nil {
 		return nil, err
 	}
+	lp := newLoop(researchMaxStep(cfg), cm)
 	ra, err := react.NewAgent(ctx, &react.AgentConfig{
 		ToolCallingModel: cm,
 		ToolsConfig:      compose.ToolsNodeConfig{Tools: toolList},
-		MaxStep:          researchMaxStep(cfg),
+		MessageModifier:  lp.modifier(),
+		MaxStep:          lp.graphSteps(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create react agent: %w", err)
 	}
 
 	start := time.Now()
-	out, err := ra.Generate(ctx, []*schema.Message{
+	out, err := lp.run(ctx, ra, []*schema.Message{
 		{Role: schema.System, Content: researchSystemPrompt},
 		{Role: schema.User, Content: researchKickoff(opt.Request, start)},
 	})
@@ -118,6 +121,7 @@ func Research(ctx context.Context, cfg *repository.Config, opt ResearchOptions) 
 	if out == nil || strings.TrimSpace(out.Content) == "" {
 		return nil, fmt.Errorf("model returned an empty report")
 	}
+	logResearchBudget(opt.Log, lp)
 	logResearch(opt.Log, out, time.Since(start))
 
 	subject, body := splitSubjectBody(out.Content)
@@ -131,6 +135,16 @@ func researchMaxStep(cfg *repository.Config) int {
 		return cfg.Email.Reply.MaxStep
 	}
 	return repository.DefaultReplyMaxStep
+}
+
+// logResearchBudget records that the report was written after the step budget ran out.
+func logResearchBudget(log *klog.Helper, lp *loop) {
+	if log == nil || !lp.spent() {
+		return
+	}
+	log.Warnw("research step budget exhausted, report written from the gathered material",
+		"rounds", lp.rounds,
+	)
 }
 
 // logResearch records the elapsed time and the usage of the final model

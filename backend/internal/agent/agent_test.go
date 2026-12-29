@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
+	klog "github.com/go-kratos/kratos/v2/log"
 
 	"github.com/tomasgdl/infosentinel/backend/internal/repository"
 )
@@ -125,6 +127,74 @@ func TestNewChatModelSendsThinking(t *testing.T) {
 				if strings.Contains(string(body), unwanted) {
 					t.Errorf("request body %s should not contain %q", body, unwanted)
 				}
+			}
+		})
+	}
+}
+
+func TestAgentRunUnderStepBudget(t *testing.T) {
+	topic := repository.Topic{Name: "ai-agent", Prompt: "Follow AI Agent framework news."}
+	toolStep := loopStep{tool: stubToolName, args: `{"q":"x"}`}
+	report := loopStep{content: "Three AI things today\n\n## Models\n- GPT-5 released"}
+	cases := []struct {
+		name       string
+		maxStep    int
+		script     []loopStep
+		wantCalls  int
+		wantFinish bool // the last request is the call without tools
+		wantWarn   bool
+	}{
+		{
+			name:      "the model answers in the reserved turn",
+			maxStep:   2,
+			script:    []loopStep{toolStep, report},
+			wantCalls: 2,
+			wantWarn:  true,
+		},
+		{
+			name:       "the model asks for tools again in the reserved turn",
+			maxStep:    2,
+			script:     []loopStep{toolStep, toolStep, report},
+			wantCalls:  3,
+			wantFinish: true,
+			wantWarn:   true,
+		},
+		{
+			name:      "the model finishes within the budget",
+			maxStep:   6,
+			script:    []loopStep{toolStep, report},
+			wantCalls: 2,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newLoopServer(t, tc.script...)
+			capture := &captureLogger{}
+			a, err := New(t.Context(), loopConfig(srv.srv.URL, tc.maxStep), Options{
+				Group:  &Group{Name: topic.Name, Topics: []repository.Topic{topic}},
+				APIKey: "k",
+				Tools:  []tool.BaseTool{newStubTool(t)},
+				Log:    klog.NewHelper(capture),
+			})
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+
+			digest, err := a.Run(t.Context())
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if digest.Subject != "Three AI things today" || digest.Body != "## Models\n- GPT-5 released" {
+				t.Errorf("digest = %+v, want the scripted report", digest)
+			}
+			if n := srv.count(); n != tc.wantCalls {
+				t.Errorf("the model got %d requests, want %d", n, tc.wantCalls)
+			}
+			if has := srv.hasTools(t, tc.wantCalls-1); has == tc.wantFinish {
+				t.Errorf("the last request offers tools = %v, want %v", has, !tc.wantFinish)
+			}
+			if warned := capture.hasLine("WARN agent step budget exhausted"); warned != tc.wantWarn {
+				t.Errorf("budget warning logged = %v, want %v", warned, tc.wantWarn)
 			}
 		})
 	}

@@ -1,11 +1,15 @@
 package agent
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
 
+	klog "github.com/go-kratos/kratos/v2/log"
+
 	"github.com/tomasgdl/infosentinel/backend/internal/repository"
+	"github.com/tomasgdl/infosentinel/backend/pkg/search"
 )
 
 func TestResearchKickoff(t *testing.T) {
@@ -55,6 +59,48 @@ func TestReportTextCapsLongReports(t *testing.T) {
 	}
 	if got := reportText(""); got != "" {
 		t.Errorf("an empty report should stay empty, got %q", got)
+	}
+}
+
+// stubProvider answers every search with one result.
+type stubProvider struct{}
+
+func (stubProvider) Name() string { return "stub" }
+
+func (stubProvider) Search(context.Context, search.Query) ([]search.Result, error) {
+	return []search.Result{{Title: "t", URL: "https://example.com/a", Summary: "s"}}, nil
+}
+
+func TestResearchUnderStepBudget(t *testing.T) {
+	// The model keeps searching past its only round: the run must still end with a report.
+	srv := newLoopServer(t,
+		loopStep{tool: "search_web", args: `{"query":"gateway"}`},
+		loopStep{tool: "search_web", args: `{"query":"gateway pricing"}`},
+		loopStep{content: "Gateway research\n<section><p>Body</p></section>"},
+	)
+	capture := &captureLogger{}
+	cfg := loopConfig(srv.srv.URL, 0)
+	cfg.Email.Reply.MaxStep = 2
+
+	digest, err := Research(t.Context(), cfg, ResearchOptions{
+		APIKey:   "k",
+		Provider: stubProvider{},
+		Log:      klog.NewHelper(capture),
+	})
+	if err != nil {
+		t.Fatalf("a research run that spends its budget must still end with a report: %v", err)
+	}
+	if digest.Subject != "Gateway research" || digest.Body != "<section><p>Body</p></section>" {
+		t.Errorf("digest = %+v, want the scripted report", digest)
+	}
+	if n := srv.count(); n != 3 {
+		t.Errorf("the model got %d requests, want 3", n)
+	}
+	if srv.hasTools(t, 2) {
+		t.Error("the finish call must not offer tools")
+	}
+	if !capture.hasLine("WARN research step budget exhausted") {
+		t.Error("the spent budget should be logged as a warning")
 	}
 }
 

@@ -28,6 +28,7 @@ import (
 // Agent wraps an Eino react.Agent and runs one round of intelligence gathering for a specific topic group.
 type Agent struct {
 	ra    *react.Agent
+	loop  *loop // the step budget of the round
 	group *Group
 	log   *klog.Helper // may be nil: records elapsed time and token usage when a round ends
 }
@@ -93,16 +94,18 @@ func New(ctx context.Context, cfg *repository.Config, opt Options) (*Agent, erro
 	if err != nil {
 		return nil, err
 	}
+	lp := newLoop(cfg.LLM.MaxStep, cm)
 
 	ra, err := react.NewAgent(ctx, &react.AgentConfig{
 		ToolCallingModel: cm,
 		ToolsConfig:      compose.ToolsNodeConfig{Tools: opt.Tools},
-		MaxStep:          cfg.LLM.MaxStep,
+		MessageModifier:  lp.modifier(),
+		MaxStep:          lp.graphSteps(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create react agent: %w", err)
 	}
-	return &Agent{ra: ra, group: opt.Group, log: opt.Log}, nil
+	return &Agent{ra: ra, loop: lp, group: opt.Group, log: opt.Log}, nil
 }
 
 // BuildTools builds the built-in collection tool set: all five tools are always available, and the
@@ -177,6 +180,7 @@ func systemPrompt(g *Group) string {
 1. 先广度后深度:先用多个渠道并行采集(主题指令给出的订阅源地址用 fetch_rss 拉取),
    再挑选最有价值的少数条目用 fetch_webpage 深读原文后总结。
 2. 注意步数预算:工具调用要克制(广度采集 3-5 次、深读 1-3 次),避免无效重试,尽快产出报告。
+   剩余预算会在对话末尾以"(系统提示)"告知,收到后按提示收尾。
 3. 交叉去重:同一事件被多个渠道报道时合并为一条,注明信息最全的来源。
 4. 筛选标准(按优先级):与主题相关 > 时间新近(当前时间见启动消息,48 小时内优先)> 信息密度
    (有事实、数据、发布物,而非营销话术)> 来源可靠且多样(避免全部出自同一站点)。
@@ -219,10 +223,11 @@ type Digest struct {
 	Body    string // Markdown body
 }
 
-// Run runs one full round of collection and summarization.
+// Run runs one full round of collection and summarization. A round that spends its step budget still
+// ends with a report, written from what was gathered up to that point.
 func (a *Agent) Run(ctx context.Context) (*Digest, error) {
 	now := time.Now()
-	out, err := a.ra.Generate(ctx, []*schema.Message{
+	out, err := a.loop.run(ctx, a.ra, []*schema.Message{
 		{Role: schema.System, Content: systemPrompt(a.group)},
 		{Role: schema.User, Content: kickoffMessage(a.group, now)},
 	})
@@ -230,9 +235,25 @@ func (a *Agent) Run(ctx context.Context) (*Digest, error) {
 		return nil, fmt.Errorf("agent 执行失败: %w", err)
 	}
 	a.logUsage(out, time.Since(now))
+	a.logBudget()
 
-	subject, body := splitSubjectBody(out.Content)
+	content := ""
+	if out != nil {
+		content = out.Content
+	}
+	subject, body := splitSubjectBody(content)
 	return &Digest{Subject: subject, Body: body}, nil
+}
+
+// logBudget records that the report was written after the step budget ran out.
+func (a *Agent) logBudget() {
+	if a.log == nil || !a.loop.spent() {
+		return
+	}
+	a.log.Warnw("agent step budget exhausted, report written from the gathered material",
+		"group", a.group.Name,
+		"rounds", a.loop.rounds,
+	)
 }
 
 // logUsage 记录一轮结束时的耗时与用量。用量取自最后一次模型响应:
