@@ -93,6 +93,7 @@ const field = {
   emailOn: '启用邮箱渠道',
   replyOn: '启用邮件回信深研',
   address: '邮箱地址',
+  code: '邮箱授权码(加密存储)',
   smtpHost: 'SMTP Host',
   imapHost: 'IMAP Host',
   poll: '轮询间隔(秒,最少 15)',
@@ -157,7 +158,7 @@ emailTest.describe('投递渠道(站内信 / 邮箱)', () => {
     await screen.getByRole('checkbox', field.emailOn).waitFor();
     await screen.getByRole('checkbox', field.emailOn).check();
     await screen.getByLabel(field.address).fill(ADDRESS);
-    await screen.getByPlaceholder('邮箱授权码(发信与收信共用)').fill(CODE);
+    await screen.getByLabel(field.code).fill(CODE);
     await screen.getByRole('button', field.save).tap();
 
     await expect(screen.getByText('邮箱设置已保存并生效,密钥已加密保存')).toBeVisible();

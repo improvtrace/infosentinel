@@ -25,6 +25,9 @@ type Section = keyof SettingsT
 
 const LLM_KEY = 'llm.api_key'
 const EMAIL_KEY = 'email.password'
+// smtp.password is the name the mailbox code was saved under before delivery was
+// split into channels; the backend still resolves it when email.password is absent.
+const EMAIL_KEY_FALLBACKS = ['smtp.password']
 const EMAIL_IMAP_KEY = 'email.imap.password'
 
 const SECTION_LABEL: Record<Section, string> = {
@@ -235,35 +238,46 @@ export default function Settings() {
     }
   }
 
+  // secretRow renders one encrypted field. fallbacks are the names earlier
+  // versions saved the value under: the backend still resolves them, so the field
+  // counts as configured while any of them is stored.
   const secretRow = (
     name: string,
     label: string,
     placeholder: string,
     value: string,
     setValue: (v: string) => void,
-  ) => (
-    <>
-      <label className="field-label flex items-center gap-1.5">
-        <IconKey width={13} height={13} /> {label}(加密存储)
-        {secrets.includes(name) && <span className="badge badge-success ml-1">已配置</span>}
-      </label>
-      <div className="flex gap-2">
-        <input
-          className="input"
-          type="password"
-          placeholder={secrets.includes(name) ? '已保存;输入新值可覆盖' : placeholder}
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-        />
-        {secrets.includes(name) && (
-          <button className="btn btn-danger shrink-0" onClick={() => removeSecret(name)}>
-            <IconTrash width={13} height={13} />
-          </button>
-        )}
-      </div>
-      <p className="field-hint">输入后随下方保存按钮一并加密保存;留空则保持已保存值</p>
-    </>
-  )
+    fallbacks: string[] = [],
+  ) => {
+    const stored = [name, ...fallbacks].filter((n) => secrets.includes(n))
+    const inputId = 'secret-' + name.replace(/\./g, '-')
+    return (
+      <>
+        <div className="field-label flex items-center gap-1.5">
+          <label htmlFor={inputId} className="flex items-center gap-1.5">
+            <IconKey width={13} height={13} /> {label}(加密存储)
+          </label>
+          {stored.length > 0 && <span className="badge badge-success ml-1">已配置</span>}
+        </div>
+        <div className="flex gap-2">
+          <input
+            className="input"
+            id={inputId}
+            type="password"
+            placeholder={stored.length > 0 ? '已保存;输入新值可覆盖' : placeholder}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+          {stored.length > 0 && (
+            <button className="btn btn-danger shrink-0" onClick={() => stored.forEach(removeSecret)}>
+              <IconTrash width={13} height={13} />
+            </button>
+          )}
+        </div>
+        <p className="field-hint">输入后随下方保存按钮一并加密保存;留空则保持已保存值</p>
+      </>
+    )
+  }
 
   // ---- 邮箱表单 ----
   const updateEmail = (patch: Partial<EmailConfig>) =>
@@ -672,7 +686,7 @@ export default function Settings() {
                   : '发件地址,也是发信与收信的登录名;常见邮箱按地址自动填写服务器'}
               </p>
             </div>
-            <div>{secretRow(EMAIL_KEY, '邮箱授权码', '邮箱授权码(发信与收信共用)', emailCode, setEmailCode)}</div>
+            <div>{secretRow(EMAIL_KEY, '邮箱授权码', '邮箱授权码(发信与收信共用)', emailCode, setEmailCode, EMAIL_KEY_FALLBACKS)}</div>
           </div>
 
           <div className="mt-4 grid md:grid-cols-2 gap-x-5">
