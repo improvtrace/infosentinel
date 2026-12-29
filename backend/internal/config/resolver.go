@@ -12,7 +12,15 @@ import (
 
 // 敏感数据名称。
 const (
-	NameLLMAPIKey    = "llm.api_key"
+	NameLLMAPIKey = "llm.api_key"
+	// NameEmailPassword is the authorization code of the mailbox account, shared
+	// by SMTP and IMAP unless NameEmailIMAPPassword is set.
+	NameEmailPassword = "email.password"
+	// NameEmailIMAPPassword is the code of the receiving mailbox when it is not
+	// the sending one; empty means the shared code.
+	NameEmailIMAPPassword = "email.imap.password"
+	// NameSMTPPassword is the code name of the mailer row from before delivery
+	// was split into channels; it is the fallback of NameEmailPassword.
 	NameSMTPPassword = "smtp.password"
 	// NameStoragePassword 是旧版单产物空间时代的登录密码名;仍作为
 	// 逐空间密码缺失时的回退(升级后无需重新录入密码)。
@@ -24,18 +32,23 @@ func SpacePasswordName(space string) string {
 	return "storage." + space + ".password"
 }
 
-// SearchAPIKeyName 返回某个搜索服务提供方的密钥名。
-func SearchAPIKeyName(providerType string) string {
-	return "search." + providerType + ".api_key"
+// SearchAPIKeyName returns the key name of one search endpoint. The identifier
+// of an endpoint is its name; when that is the type (as for the first endpoint
+// of a type), the same name is the type-level default key that the old
+// type-keyed scheme stored.
+func SearchAPIKeyName(providerName string) string {
+	return "search." + providerName + ".api_key"
 }
 
 // Resolver 解析运行时敏感数据:仅从数据库密文读取(AES-GCM)。
 //
 // 约定名称:
 //   - llm.api_key                模型 API Key
-//   - smtp.password              SMTP 授权码
+//   - email.password             邮箱账号的授权码,发信与收信共用(回退旧版 smtp.password)
+//   - email.imap.password        收信邮箱与发件邮箱不同时,收信邮箱自己的授权码
 //   - storage.<space>.password   某产物空间的 SFTP/FTP 登录密码(回退 storage.password)
-//   - search.<type>.api_key      某搜索服务提供方的密钥(与模型服务同主机时回退 llm.api_key)
+//   - search.<name>.api_key      the key of one search endpoint (falls back to the
+//     type-level default search.<type>.api_key, then to llm.api_key on the same host)
 //
 // 业务配置不读环境变量,Web 界面“全局设置”是唯一入口;
 // 写入的值加密存储于数据库(主密钥为引导层的 INFOSENTINEL_ENCRYPT_KEY)。
@@ -56,9 +69,32 @@ func (r *Resolver) LLMAPIKey(ctx context.Context) (string, error) {
 	return r.ResolveWith(ctx, NameLLMAPIKey, "模型 API Key", "", true)
 }
 
-// SMTPPassword 返回 SMTP 密码/授权码(数据库密文)。
-func (r *Resolver) SMTPPassword(ctx context.Context) (string, error) {
-	return r.ResolveWith(ctx, NameSMTPPassword, "SMTP 密码/授权码", "", true)
+// EmailPassword returns the authorization code of the mailbox account: override
+// (a form value) → email.password → smtp.password, the name of the mailer row
+// from before delivery was split into channels, so a code saved then keeps working.
+func (r *Resolver) EmailPassword(ctx context.Context, override string, required bool) (string, error) {
+	v, err := r.ResolveWith(ctx, NameEmailPassword, "邮箱授权码", override, false)
+	if err != nil {
+		return "", err
+	}
+	if v != "" {
+		return v, nil
+	}
+	return r.ResolveWith(ctx, NameSMTPPassword, "邮箱授权码", "", required)
+}
+
+// EmailIMAPPassword returns the code to log into the receiving mailbox: override
+// → email.imap.password when the receiving mailbox has its own code → the shared
+// code of the account. required is false when the caller only probes.
+func (r *Resolver) EmailIMAPPassword(ctx context.Context, override string, required bool) (string, error) {
+	v, err := r.ResolveWith(ctx, NameEmailIMAPPassword, "IMAP 授权码", override, false)
+	if err != nil {
+		return "", err
+	}
+	if v != "" {
+		return v, nil
+	}
+	return r.EmailPassword(ctx, "", required)
 }
 
 // StoragePassword 返回某产物空间的 SFTP/FTP 登录密码:override → 逐空间密文 →
@@ -79,16 +115,33 @@ func (r *Resolver) StoragePassword(ctx context.Context, space, override string) 
 	return r.ResolveWith(ctx, NameStoragePassword, "SFTP/FTP 密码", "", false)
 }
 
-// SearchAPIKey 返回某个搜索服务提供方的密钥:优先逐提供方密文 search.<type>.api_key;
-// 提供方与模型服务同主机时回退 llm.api_key(同一账号,无需重复录入)。
-// 都没有时返回空串:搜索只是采集渠道之一,缺密钥不应阻止其余流程。
+// SearchAPIKey returns the key of one search endpoint, falling back in order:
+//  1. the endpoint's own ciphertext, search.<name>.api_key;
+//  2. the type-level default, search.<type>.api_key. The old scheme stored one
+//     key per type, so the other endpoints of that type keep sharing it after
+//     the upgrade and need no re-entry (the first endpoint of a type is named
+//     after the type, so both names are the same for it);
+//  3. llm.api_key when the endpoint has the same host as the model service
+//     (same account, no need to enter the key twice).
+//
+// It returns an empty string when none exists: search is only one of the
+// collection channels, and a missing key must not block the rest of a run.
 func (r *Resolver) SearchAPIKey(ctx context.Context, provider repository.SearchProviderConfig, llmBaseURL string) (string, error) {
-	v, err := r.ResolveWith(ctx, SearchAPIKeyName(provider.Type), "搜索服务 API Key", "", false)
+	v, err := r.ResolveWith(ctx, SearchAPIKeyName(provider.Name), "搜索服务 API Key", "", false)
 	if err != nil {
 		return "", err
 	}
 	if v != "" {
 		return v, nil
+	}
+	if provider.Name != provider.Type {
+		v, err = r.ResolveWith(ctx, SearchAPIKeyName(provider.Type), "搜索服务 API Key", "", false)
+		if err != nil {
+			return "", err
+		}
+		if v != "" {
+			return v, nil
+		}
 	}
 	if !sameHost(provider.BaseURL, llmBaseURL) {
 		return "", nil

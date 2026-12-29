@@ -20,6 +20,7 @@ import (
 	"github.com/tomasgdl/infosentinel/backend/internal/agent"
 	"github.com/tomasgdl/infosentinel/backend/internal/artifact"
 	"github.com/tomasgdl/infosentinel/backend/internal/config"
+	"github.com/tomasgdl/infosentinel/backend/internal/inbound"
 	"github.com/tomasgdl/infosentinel/backend/internal/pusher"
 	"github.com/tomasgdl/infosentinel/backend/internal/repository"
 	"github.com/tomasgdl/infosentinel/backend/internal/repository/data"
@@ -27,6 +28,7 @@ import (
 	"github.com/tomasgdl/infosentinel/backend/internal/scheduler"
 	"github.com/tomasgdl/infosentinel/backend/internal/server"
 	"github.com/tomasgdl/infosentinel/backend/pkg/crypto"
+	"github.com/tomasgdl/infosentinel/backend/pkg/mailbox"
 	"github.com/tomasgdl/infosentinel/backend/pkg/search"
 )
 
@@ -112,6 +114,7 @@ func newApp(
 		curArts    = arts
 		curRun     = runner.New(cfg, secrets, arts, boot.StateDir, lg)
 		sched      *scheduler.Scheduler
+		curInbound *inbound.Receiver // 收信组件;未启用收信时为 nil(随配置热重载重建)
 		runCtx     context.Context
 		cancelRuns context.CancelFunc
 		// manualRuns 登记手动触发的在跑任务:运行 context 挂在应用生命周期上,
@@ -188,6 +191,43 @@ func newApp(
 		}
 	}
 
+	// startInbound builds and starts the reply receiver from the config; with
+	// the feature off there is nothing to run and nil is returned.
+	startInbound := func(c *repository.Config, rn *runner.Runner) (*inbound.Receiver, error) {
+		if !c.Email.Reply.Enabled {
+			return nil, nil
+		}
+		rcv, err := inbound.New(inbound.Options{
+			Cfg:     c,
+			Secrets: secrets,
+			Handle: func(ctx context.Context, msg mailbox.Message) error {
+				return rn.ReplyJob(msg, repo)(ctx)
+			},
+			Log: lg,
+		})
+		if err != nil {
+			return nil, err
+		}
+		rcv.Start()
+		lg.Infow("inbound receiver started",
+			"mailbox", c.Email.Imap.LoginName(c.Email.Address),
+			"poll_interval_sec", c.Email.Reply.PollIntervalSec)
+		return rcv, nil
+	}
+
+	// stopInbound stops a receiver and waits for it, within a bound: a reply
+	// being researched is cancelled and left for the next start.
+	stopInbound := func(rcv *inbound.Receiver) {
+		if rcv == nil {
+			return
+		}
+		select {
+		case <-rcv.Stop().Done():
+		case <-time.After(inboundStopTimeout):
+			lg.Warnw("inbound receiver did not stop in time", "timeout", inboundStopTimeout.String())
+		}
+	}
+
 	// stopManualRuns 取消手动触发的在跑任务并等待收尾(运行记录以"已取消"落库)。
 	// 等待有上限:停机超时到了进程就会退出,这里只保证不早于调度器停止
 	stopManualRuns := func() {
@@ -211,6 +251,13 @@ func newApp(
 	sched = s0
 	lg.Infow("scheduler started", "subscriptions", len(cfg.Subscriptions))
 	logNexts(nexts)
+
+	rcv0, err := startInbound(cfg, curRun)
+	if err != nil {
+		stopScheduler()
+		return nil, nil, fmt.Errorf("start inbound receiver: %w", err)
+	}
+	curInbound = rcv0
 
 	// 监听地址取当前生效配置(来自数据库);变更后需重启进程生效
 	addr := cfg.Server.Addr
@@ -242,14 +289,16 @@ func newApp(
 			return nil
 		},
 		Preflight: func() *runner.PreflightReport { return lastPreflight.Load() },
-		TestSearch: func(ctx context.Context, scfg repository.SearchConfig, secret string) (string, error) {
+		TestSearch: func(ctx context.Context, scfg repository.SearchConfig, keys map[int]string) (string, error) {
 			mu.Lock()
 			c := curCfg
 			mu.Unlock()
-			// 表单值不落库:用临时配置构建搜索链,表单密钥用于第一个提供方
+			// The form values are not persisted: the chain is built from a temporary
+			// config, and each key typed in the form replaces the stored key of its
+			// endpoint.
 			probe := *c
 			probe.Search = scfg
-			dep := runner.SearchDeps{Cfg: &probe, Secrets: secrets, SecretOverride: strings.TrimSpace(secret)}
+			dep := runner.SearchDeps{Cfg: &probe, Secrets: secrets, SecretOverrides: keys}
 			chain, err := runner.BuildSearchChain(ctx, dep)
 			if err != nil {
 				return "", err
@@ -297,18 +346,21 @@ func newApp(
 			if t == nil {
 				return errTargetNotFound(name)
 			}
-			pass, err := secrets.SMTPPassword(context.Background())
-			if errors.Is(err, config.ErrNotConfigured) && c.Mailer.Type != repository.MailerTypeSMTP {
-				err = nil // 站内信模式不需要授权码
+			var p pusher.Pusher
+			if c.Email.Enabled {
+				pass, err := secrets.EmailPassword(context.Background(), "", true)
+				if err != nil {
+					return fmt.Errorf("解析邮箱授权码: %w", err)
+				}
+				p, err = pusher.NewEmail(t, &c.Email, pass)
+				if err != nil {
+					return err
+				}
+			} else {
+				// Without the email channel the sample is written to an artifact space.
+				p = pusher.NewInbox(arts, testSpaceName(arts))
 			}
-			if err != nil {
-				return fmt.Errorf("解析 SMTP 授权码: %w", err)
-			}
-			p, err := pusher.New(t, &c.Mailer, pass, arts, testSpaceName(arts))
-			if err != nil {
-				return err
-			}
-			_, err = p.Push(context.Background(), &pusher.Message{
+			_, err := p.Push(context.Background(), &pusher.Message{
 				Subscription: "test",
 				Subject:      "InfoSentinel 测试邮件",
 				Body:         "这是一封来自 InfoSentinel Web 管理界面的测试邮件。\n\n收到它说明该推送目标配置正确。",
@@ -345,12 +397,16 @@ func newApp(
 			}
 			return fmt.Sprintf("模型连通正常,回复:%s", text), nil
 		},
-		TestMailer: func(ctx context.Context, mcfg repository.MailerConfig, password, to string) (string, error) {
-			if err := mcfg.Validate(); err != nil {
-				return "", err
+		TestEmail: func(ctx context.Context, ecfg repository.EmailConfig, password, to string) (string, error) {
+			// The form may be tested before the channel is switched on, so the
+			// account and its server are checked here rather than through the
+			// config validation. The defaults fill the servers of a known provider.
+			ecfg.FillDefaults()
+			if ecfg.Address == "" || ecfg.Smtp.Host == "" {
+				return "", errors.New("the mailbox address and the SMTP server are required")
 			}
 			mu.Lock()
-			c, arts := curCfg, curArts
+			c := curCfg
 			mu.Unlock()
 			if to == "" {
 				for _, tg := range c.Targets {
@@ -363,24 +419,49 @@ func newApp(
 			if to == "" {
 				return "", fmt.Errorf("未指定测试收件人:请填写收件邮箱或先配置一个 email 推送目标")
 			}
-			// 表单密钥优先,其次已保存密文;站内信模式不要求密码
-			pass, err := secrets.ResolveWith(ctx, config.NameSMTPPassword, "SMTP 密码/授权码", password, mcfg.Type == repository.MailerTypeSMTP)
+			// 表单授权码优先,其次已保存密文
+			pass, err := secrets.EmailPassword(ctx, password, true)
 			if err != nil {
 				return "", err
 			}
-			p, err := pusher.New(&repository.Target{Name: "test", Type: "email", To: to}, &mcfg, pass, arts, testSpaceName(arts))
+			p, err := pusher.NewEmail(&repository.Target{Name: "test", Type: "email", To: to}, &ecfg, pass)
 			if err != nil {
 				return "", err
 			}
 			res, err := p.Push(ctx, &pusher.Message{
 				Subscription: "test",
-				Subject:      "InfoSentinel 发送器测试邮件",
-				Body:         "这是一封来自 InfoSentinel Web 管理界面的**发送器测试邮件**。\n\n收到它说明全局发送器配置正确。",
+				Subject:      "InfoSentinel 邮箱测试邮件",
+				Body:         "这是一封来自 InfoSentinel Web 管理界面的**邮箱测试邮件**。\n\n收到它说明邮箱渠道配置正确。",
 			})
 			if err != nil {
 				return "", err
 			}
-			return res.Detail, nil
+			return "测试邮件已发送:" + res.Detail, nil
+		},
+		TestEmailIMAP: func(ctx context.Context, ecfg repository.EmailConfig, sharedCode, imapCode string) (string, error) {
+			// The form may be tested before reply research is switched on, so the
+			// fields are checked here rather than through the config validation.
+			ecfg.FillDefaults()
+			if ecfg.Address == "" || ecfg.Imap.Host == "" {
+				return "", errors.New("the mailbox address and the IMAP server are required")
+			}
+			// A separate code of the receiving mailbox wins over the shared one typed in the form.
+			override := imapCode
+			if override == "" {
+				override = sharedCode
+			}
+			// Requests carry a one-second deadline: the test runs detached, with a bound of its own.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inboundTestTimeout)
+			defer cancel()
+			pass, err := secrets.EmailIMAPPassword(ctx, override, true)
+			if err != nil {
+				return "", err
+			}
+			unseen, err := mailbox.Check(ctx, ecfg.Imap.MailboxConfig(ecfg.Address, pass))
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("收信邮箱连接正常,未读 %d 封", unseen), nil
 		},
 		Apply: func() error {
 			mu.Lock()
@@ -400,24 +481,32 @@ func newApp(
 			}
 			mu.Lock()
 			old := sched
+			oldInbound := curInbound
 			mu.Unlock()
 			if old != nil {
 				<-old.Stop().Done() // 等待运行中的任务结束
 			}
+			stopInbound(oldInbound)
 			rn := runner.New(c, secrets, arts, boot.StateDir, lg)
 			newS, nx, err := startScheduler(c, rn)
 			if err != nil {
+				return err
+			}
+			newInbound, err := startInbound(c, rn)
+			if err != nil {
+				<-newS.Stop().Done()
 				return err
 			}
 			// 构建期间可能有任务开始:替换前再确认一次
 			mu.Lock()
 			busy = curRun.AnyRunning()
 			if !busy {
-				curCfg, curRun, curArts, sched = c, rn, arts, newS
+				curCfg, curRun, curArts, sched, curInbound = c, rn, arts, newS, newInbound
 			}
 			mu.Unlock()
 			if busy {
 				<-newS.Stop().Done()
+				stopInbound(newInbound)
 				return errSubscriptionsBusy()
 			}
 			lg.Infow("config reloaded, scheduler rebuilt", "subscriptions", len(c.Subscriptions))
@@ -434,6 +523,7 @@ func newApp(
 		kratos.Version(version),
 		kratos.Logger(lg.Logger()),
 		kratos.AfterStop(func(context.Context) error {
+			stopInbound(curInbound) // 先停收信,不再有新的回信任务进入
 			stopScheduler()
 			stopManualRuns()
 			lg.Infow("server stopped")
@@ -461,6 +551,10 @@ const (
 	manualRunStopTimeout = 20 * time.Second
 	// searchTestTimeout 是设置页搜索连通性测试的单次上限。
 	searchTestTimeout = 15 * time.Second
+	// inboundTestTimeout bounds the settings-page test of the reply mailbox.
+	inboundTestTimeout = 15 * time.Second
+	// inboundStopTimeout is how long shutdown waits for the reply receiver to stop.
+	inboundStopTimeout = 20 * time.Second
 )
 
 // checkMasterKey 在库中存在加密数据时要求主密钥已设置。

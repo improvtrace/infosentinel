@@ -1,12 +1,17 @@
 // Package pusher 定义推送通道抽象及其实现。
-// 一个推送目标(target)对应一个 Pusher 实例;email 通道按全局投递类型
-// 二选一:站内信(写入产物空间,界面在线查看)或由内置 SMTP 发件邮箱
-// (mailer.smtp 配置)真实投递。后续可扩展 webhook、IM 等通道类型。
+// 两个投递渠道各有一个实现:站内信(报告写入订阅关联的产物空间,界面在线查看)
+// 与邮箱(由邮箱账号经 SMTP 真实投递到推送目标)。两者可同时生效。
+// 后续可扩展 webhook、IM 等通道类型。
 package pusher
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"fmt"
+	netmail "net/mail"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,10 +27,22 @@ type Message struct {
 	Subscription string // 产生该报告的订阅名,用于日志与产物命名
 	Subject      string // 标题(不含通道前缀)
 	Body         string // 报告正文(Markdown 或 HTML 片段,推送前统一渲染为完整 HTML 文档)
+
+	// MessageID is the RFC 5322 msg-id of this message, angle brackets included.
+	// The caller sets a value it can recognise in a later reply (the runner encodes
+	// the run record ID in it); when empty a random one is generated.
+	MessageID string
+	// ReplyTo is the address replies to this message should be sent to. Empty
+	// means no Reply-To header, so replies go to the sender address.
+	ReplyTo string
+	// InReplyTo is the msg-id of the message this one answers, and References
+	// lists the msg-ids of the thread before it. Both are set only when
+	// answering inside an existing thread.
+	InReplyTo  string
+	References string
 }
 
-// Result 是一次推送的结果:描述文案与产物 DSN 列表(写了产物的模式非空:
-// 站内信模式,以及关联了产物空间的邮件模式)。
+// Result 是一次推送的结果:描述文案与产物 DSN 列表(站内信渠道写入了产物时非空)。
 type Result struct {
 	// Detail 是结果描述(投递摘要/产物 DSN),用于测试反馈与日志。
 	Detail string
@@ -39,96 +56,93 @@ type Pusher interface {
 	Push(ctx context.Context, msg *Message) (*Result, error)
 }
 
-// New 按目标配置、全局发送器配置、已解析的 SMTP 密码与产物空间集合创建通道实例。
-// space 为订阅关联的产物空间名(站内信模式写入目标;可空);password 由调用方
-// 通过 config.Resolver 解析(页面配置,加密存储)。
-func New(target *repository.Target, mcfg *repository.MailerConfig, password string, spaces *artifact.Spaces, space string) (Pusher, error) {
-	switch target.Type {
-	case "email":
-		return &EmailPusher{
-			To:            target.To,
-			SubjectPrefix: target.SubjectPrefix,
-			Mode:          mcfg.Type,
-			Smtp:          mcfg.Smtp,
-			Password:      password,
-			Spaces:        spaces,
-			Space:         space,
-		}, nil
-	default:
-		// repository.Validate 已拦截非法类型;此处兜底
-		return nil, fmt.Errorf("不支持的推送通道类型: %q", target.Type)
-	}
+// NewInbox returns the in-app message channel: the report is written to the
+// artifact space of the subscription and read in the web console.
+func NewInbox(spaces *artifact.Spaces, space string) Pusher {
+	return &InboxPusher{Spaces: spaces, Space: space}
 }
 
-// EmailPusher 是 email 通道:站内信模式写入订阅关联的产物空间;smtp 走内置发件邮箱真实投递。
-type EmailPusher struct {
-	To            string
-	SubjectPrefix string
-	Mode          string // repository.MailerTypeInbox | repository.MailerTypeSMTP
-	Smtp          repository.SmtpConfig
-	Password      string // SMTP 授权码(已解析,不落库不明文)
-	Spaces        *artifact.Spaces
-	Space         string // 订阅关联的产物空间名(空 = 不写产物空间)
+// NewEmail returns the email channel: the report is sent over the SMTP server of
+// the mailbox account to the address of the target. password is the
+// authorization code of the account, resolved by the caller (the config store
+// only holds it encrypted).
+func NewEmail(target *repository.Target, account *repository.EmailConfig, password string) (Pusher, error) {
+	if target.Type != "email" {
+		return nil, fmt.Errorf("unsupported push target type %q", target.Type)
+	}
+	return &EmailPusher{
+		To:            target.To,
+		SubjectPrefix: target.SubjectPrefix,
+		Address:       account.Address,
+		Smtp:          account.Smtp,
+		Password:      password,
+	}, nil
 }
 
-// Push 发送(或落盘)邮件。
-func (p *EmailPusher) Push(ctx context.Context, msg *Message) (*Result, error) {
-	switch p.Mode {
-	case repository.MailerTypeInbox:
-		return p.writeArtifact(ctx, msg)
-	case repository.MailerTypeSMTP:
-		return p.sendWithArchive(ctx, msg, func() (*Result, error) { return p.sendSMTP(msg) })
-	default:
-		return nil, fmt.Errorf("未知 mailer.type: %q", p.Mode)
-	}
+// InboxPusher is the in-app message channel.
+type InboxPusher struct {
+	Spaces *artifact.Spaces
+	Space  string // the artifact space of the subscription; empty means nowhere to write
 }
 
-// sendWithArchive 发送邮件;订阅关联了产物空间时再落盘一份存档,
-// 让邮件模式与站内信模式一样留有可回看的副本。
-// 存档失败不影响已发出的邮件:原因写入 Detail,由调用方记入日志。
-func (p *EmailPusher) sendWithArchive(ctx context.Context, msg *Message, send func() (*Result, error)) (*Result, error) {
-	res, err := send()
-	if err != nil {
-		return nil, err
-	}
+// Push renders the report as an HTML document and writes it to the artifact
+// space: <bucket>/<subscription>-<timestamp>.html.
+func (p *InboxPusher) Push(ctx context.Context, msg *Message) (*Result, error) {
 	if p.Space == "" {
-		return res, nil
+		return nil, errors.New("the subscription has no artifact space: link one in the subscription settings, or turn on the email channel")
 	}
-	archive, err := p.writeArtifact(ctx, msg)
+	if p.Spaces == nil {
+		return nil, errors.New("artifact spaces are not ready: check the storage settings")
+	}
+	mgr, ok := p.Spaces.Manager(p.Space)
+	if !ok {
+		return nil, fmt.Errorf("artifact space %q does not exist: check the space reference of the subscription and the storage settings", p.Space)
+	}
+	html := render.EmailHTML(msg.Subject, msg.Body, time.Now())
+	name := fmt.Sprintf("%s-%s.html", sanitize(msg.Subscription), time.Now().Format("20060102-150405"))
+	bucket, err := mgr.Save(ctx, name, []byte(html))
 	if err != nil {
-		res.Detail += fmt.Sprintf("(存档失败:%v)", err)
-		return res, nil
+		return nil, fmt.Errorf("write artifact %s: %w", name, err)
 	}
-	res.Artifacts = append(res.Artifacts, archive.Artifacts...)
-	res.Detail += ";" + archive.Detail
-	return res, nil
+	dsn := artifact.DSN(p.Spaces.Type(p.Space), p.Space, bucket, name)
+	return &Result{Detail: "artifact written to " + dsn, Artifacts: []string{dsn}}, nil
 }
 
-// sendSMTP 通过内置 SMTP 发件邮箱投递 HTML 邮件。
-func (p *EmailPusher) sendSMTP(msg *Message) (*Result, error) {
-	if p.Smtp.Host == "" || p.Smtp.From == "" {
-		return nil, fmt.Errorf("SMTP 发件邮箱未配置:请在 Web 界面“配置 → 全局设置 → 发送”中填写 host 与发件人地址")
-	}
-	password := p.Password
-	if password == "" {
-		return nil, fmt.Errorf("SMTP 密码/授权码未配置:请在 Web 界面“配置 → 全局设置”中填写并加密保存")
-	}
+// EmailPusher is the email channel.
+type EmailPusher struct {
+	// To is the address of the push target.
+	To string
+	// SubjectPrefix is the subject prefix of the push target.
+	SubjectPrefix string
+	// Address is the mailbox account: the sender address and, unless the SMTP
+	// username is set, the login name.
+	Address string
+	Smtp    repository.SmtpConfig
+	// Password is the authorization code of the account, already resolved.
+	Password string
+}
 
-	m := p.buildMessage(msg)
+// Push sends the report as an HTML email.
+func (p *EmailPusher) Push(ctx context.Context, msg *Message) (*Result, error) {
+	if p.Smtp.Host == "" || p.Address == "" {
+		return nil, errors.New("the email channel is not configured: set the account address and the SMTP server under Settings → Email")
+	}
+	if p.Password == "" {
+		return nil, errors.New("the authorization code of the mailbox is not configured: enter it under Settings → Email")
+	}
 
 	port := p.Smtp.Port
 	if port == 0 {
-		port = 465
+		port = repository.DefaultSMTPPort
 	}
-	d := mail.NewDialer(p.Smtp.Host, port, p.Smtp.Username, password)
+	d := mail.NewDialer(p.Smtp.Host, port, p.Smtp.LoginName(p.Address), p.Password)
 	d.Timeout = 30 * time.Second
 	d.SSL = sslOrDefault(p.Smtp)
 
-	if err := d.DialAndSend(m); err != nil {
-		return nil, fmt.Errorf("SMTP 发送失败(%s:%d): %w", p.Smtp.Host, port, err)
+	if err := d.DialAndSend(p.buildMessage(msg)); err != nil {
+		return nil, fmt.Errorf("send email via %s:%d: %w", p.Smtp.Host, port, err)
 	}
-	detail := fmt.Sprintf("email→%s 已通过 %s:%d 发送", p.To, p.Smtp.Host, port)
-	return &Result{Detail: detail}, nil
+	return &Result{Detail: fmt.Sprintf("email→%s sent via %s:%d", p.To, p.Smtp.Host, port)}, nil
 }
 
 // sslOrDefault 返回是否使用隐式 TLS:显式 ssl 配置优先;缺省按端口判断(465 → true)。
@@ -138,44 +152,121 @@ func sslOrDefault(c repository.SmtpConfig) bool {
 	}
 	port := c.Port
 	if port == 0 {
-		port = 465
+		port = repository.DefaultSMTPPort
 	}
-	return port == 465
+	return port == repository.DefaultSMTPPort
 }
 
 // buildMessage 组装 MIME 邮件(独立出来便于单测头部编码)。
 func (p *EmailPusher) buildMessage(msg *Message) *mail.Message {
 	m := mail.NewMessage()
-	m.SetHeader("From", p.Smtp.From)
+	m.SetHeader("From", p.Address)
 	m.SetHeader("To", p.To)
 	m.SetHeader("Subject", p.applyPrefix(msg.Subject))
 	m.SetDateHeader("Date", time.Now())
+	setMessageID(m, msg.MessageID, p.Address)
+	if msg.ReplyTo != "" {
+		m.SetHeader("Reply-To", msg.ReplyTo)
+	}
+	if msg.InReplyTo != "" {
+		m.SetHeader("In-Reply-To", msg.InReplyTo)
+	}
+	if msg.References != "" {
+		m.SetHeader("References", msg.References)
+	}
 	m.SetBody("text/html; charset=utf-8", render.EmailHTML(p.applyPrefix(msg.Subject), msg.Body, time.Now()))
 	return m
 }
 
-// writeArtifact 将报告渲染为 HTML 写入订阅关联的产物空间:
-// <分桶>/<topic>-<时间戳>.html,返回带产物 DSN 的结果。
-func (p *EmailPusher) writeArtifact(ctx context.Context, msg *Message) (*Result, error) {
-	if p.Space == "" {
-		return nil, fmt.Errorf("订阅未关联产物空间:请在订阅设置中选择,或改用 smtp 投递")
+// fallbackMsgIDDomain is used for Message-ID when the sender address has no domain part.
+const fallbackMsgIDDomain = "infosentinel.local"
+
+// runIDPrefix starts the left side of every Message-ID that encodes a run record.
+const runIDPrefix = "infosentinel.run."
+
+// MintMessageID returns the Message-ID for an outgoing mail. When the mail
+// belongs to a run record (runID > 0) the record ID is encoded in it, so a
+// later reply can be matched back to the mail it answers; a mail without a
+// record gets a random ID that matches nothing.
+func MintMessageID(runID int64, from string) string {
+	domain := msgIDDomain(from)
+	if runID <= 0 {
+		return fmt.Sprintf("<infosentinel.%s@%s>", nonce(), domain)
 	}
-	if p.Spaces == nil {
-		return nil, fmt.Errorf("产物空间未就绪:请检查 storage 配置")
+	return fmt.Sprintf("<%s%d.%s@%s>", runIDPrefix, runID, nonce(), domain)
+}
+
+// RunIDFromMessageID returns the run record ID encoded by MintMessageID, and
+// whether the ID carries one. Any other form of Message-ID gives false.
+func RunIDFromMessageID(msgID string) (int64, bool) {
+	left, _, found := strings.Cut(strings.TrimPrefix(strings.TrimSpace(msgID), "<"), "@")
+	if !found {
+		return 0, false
 	}
-	mgr, ok := p.Spaces.Manager(p.Space)
-	if !ok {
-		return nil, fmt.Errorf("产物空间 %q 不存在:请检查订阅的空间引用与全局设置", p.Space)
+	if !strings.HasPrefix(left, runIDPrefix) {
+		return 0, false
 	}
-	html := render.EmailHTML(p.applyPrefix(msg.Subject), msg.Body, time.Now())
-	name := fmt.Sprintf("%s-%s.html", sanitize(msg.Subscription), time.Now().Format("20060102-150405"))
-	bucket, err := mgr.Save(ctx, name, []byte(html))
-	if err != nil {
-		return nil, fmt.Errorf("写入产物 %s: %w", name, err)
+	number, _, found := strings.Cut(strings.TrimPrefix(left, runIDPrefix), ".")
+	if !found {
+		return 0, false
 	}
-	dsn := artifact.DSN(p.Spaces.Type(p.Space), p.Space, bucket, name)
-	detail := fmt.Sprintf("email→%s 站内信:产物已写入 %s", p.To, dsn)
-	return &Result{Detail: detail, Artifacts: []string{dsn}}, nil
+	runID, err := strconv.ParseInt(number, 10, 64)
+	if err != nil || runID <= 0 {
+		return 0, false
+	}
+	return runID, true
+}
+
+// setMessageID writes the Message-ID header. Every outgoing message carries one:
+// mail providers treat a missing Message-ID as a spam signal, and it is what
+// lets a later reply be matched back to the message that started the thread.
+func setMessageID(m *mail.Message, id, from string) {
+	if id = normalizeMsgID(id); id == "" {
+		id = MintMessageID(0, from)
+	}
+	m.SetHeader("Message-ID", id)
+}
+
+// normalizeMsgID trims whitespace and adds the angle brackets when missing, so
+// a caller may pass either form. It returns an empty string for an empty input.
+func normalizeMsgID(id string) string {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ""
+	}
+	if !strings.HasPrefix(id, "<") {
+		id = "<" + id
+	}
+	if !strings.HasSuffix(id, ">") {
+		id += ">"
+	}
+	return id
+}
+
+// nonce returns a random hex string for the unpredictable part of a Message-ID.
+func nonce() string {
+	var buf [8]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		// crypto/rand never fails on the supported platforms; a time-based
+		// value keeps the ID unique if it ever does.
+		return strconv.FormatInt(time.Now().UnixNano(), 16)
+	}
+	return hex.EncodeToString(buf[:])
+}
+
+// msgIDDomain returns the domain of a sender address in lower case, or the
+// fallback domain when the address has no domain part. Display-name forms
+// such as "Bot <bot@example.com>" are accepted.
+func msgIDDomain(from string) string {
+	if addr, err := netmail.ParseAddress(strings.TrimSpace(from)); err == nil {
+		from = addr.Address
+	}
+	_, domain, found := strings.Cut(from, "@")
+	domain = strings.ToLower(strings.TrimSpace(domain))
+	if !found || domain == "" {
+		return fallbackMsgIDDomain
+	}
+	return domain
 }
 
 // applyPrefix 拼接标题前缀。

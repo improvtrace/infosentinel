@@ -233,3 +233,24 @@ func TestTimeRangeStart(t *testing.T) {
 		})
 	}
 }
+
+func TestSearchAnyTimeRange(t *testing.T) {
+	// "a" asks for any time: the search service gets no lower bound at all.
+	provider := &fakeSearchProvider{fn: func(search.Query) ([]search.Result, error) { return nil, nil }}
+	st, _ := newSearchToolForTest(t, provider)
+
+	out, err := st.invoke(t.Context(), &searchToolParams{Query: "background", TimeRange: "a"})
+	if err != nil {
+		t.Fatalf("invoke: %v", err)
+	}
+	if _, _, errText := decodeSearchResult(t, out); errText != "" {
+		t.Fatalf("expected no error, got %q", errText)
+	}
+	q, ok := provider.lastQuery()
+	if !ok {
+		t.Fatal("the provider should have been called")
+	}
+	if q.After != nil {
+		t.Errorf("any time should send no lower bound, got %v", q.After)
+	}
+}

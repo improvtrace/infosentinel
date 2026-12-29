@@ -1,18 +1,22 @@
 // model.go 是数据库业务配置的模型层:类型定义、校验与查找辅助。
 //
-// 业务配置(topics/targets/subscriptions/llm/mailer/server/storage/search/runtime)全部存于 SQLite,
+// 业务配置(topics/targets/subscriptions/llm/inbox/email/server/storage/search/runtime)全部存于 SQLite,
 // 本文件提供运行时结构与校验;内置默认值由 repository/migrate 在迁移时初始化。
 // 采集信息源没有全局配置:五个内置工具常驻,源地址等由主题提示词描述;
 // 搜索服务是采集基础设施(可配置的提供方),不是信息源。
 package repository
 
 import (
+	"errors"
 	"fmt"
+	"net/mail"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/robfig/cron/v3"
 
+	"github.com/tomasgdl/infosentinel/backend/pkg/mailbox"
 	"github.com/tomasgdl/infosentinel/backend/pkg/search"
 	"github.com/tomasgdl/infosentinel/backend/pkg/storage"
 )
@@ -34,8 +38,11 @@ type Config struct {
 	// LLM 是模型服务配置(OpenAI 兼容协议),全局共用。
 	LLM LLMConfig `json:"llm"`
 
-	// Mailer 是发送器全局配置(站内信/smtp)。
-	Mailer MailerConfig `json:"mailer"`
+	// Inbox is the in-app message channel.
+	Inbox InboxConfig `json:"inbox"`
+
+	// Email is the email channel: sending and reply research.
+	Email EmailConfig `json:"email"`
 
 	// Storage 是产物空间全局配置:可同时配置多个空间(本地磁盘/SFTP/FTP),订阅按名引用。
 	Storage StorageConfig `json:"storage"`
@@ -47,11 +54,11 @@ type Config struct {
 	Runtime RuntimeConfig `json:"runtime"`
 }
 
-// Finalize 做完整校验(供从数据库组装的配置使用);先归一化历史遗留值。
+// Finalize 做完整校验(供从数据库组装的配置使用);先补默认值。
 func (c *Config) Finalize() error {
-	c.Mailer.normalizeLegacy() // 旧库中的 dryrun 映射为站内信
-	c.Storage.finalize()       // 缺省补 local 与默认分桶参数(兼容无 storage 段的旧库)
-	c.Search.finalize()        // 缺省补默认搜索提供方(兼容无 search 段的旧库)
+	c.Storage.finalize()   // 缺省补 local 与默认分桶参数(兼容无 storage 段的旧库)
+	c.Search.finalize()    // 缺省补默认搜索提供方(兼容无 search 段的旧库)
+	c.Email.FillDefaults() // 补端口 / 轮询间隔 / 深研步数,并按邮箱域名预填服务器
 	return c.Validate()
 }
 
@@ -133,39 +140,187 @@ const (
 	ThinkingDisabled = "disabled"
 )
 
-// 发送器投递类型:站内信(报告写入产物空间,界面在线查看)或 SMTP 真实发送邮件。
-const (
-	MailerTypeInbox = "站内信"
-	MailerTypeSMTP  = "smtp"
-)
-
-// MailerConfig 是发送器全局配置。
-type MailerConfig struct {
-	// Type 是投递类型:站内信(报告写入产物空间,界面在线查看)或 smtp(内置发件邮箱真实发送)。
-	Type string `json:"type"`
-	// Smtp 是内置发件邮箱(SMTP 账号)配置,type=smtp 时必须配置 host 与 from。
-	Smtp SmtpConfig `json:"smtp"`
+// InboxConfig is the in-app message channel: reports are written to the artifact
+// space the subscription is linked to and read in the web console.
+type InboxConfig struct {
+	// Enabled turns the channel on. A subscription is delivered to its artifact
+	// space, once per run, when both the channel and the space are set.
+	Enabled bool `json:"enabled"`
 }
 
-// normalizeLegacy 归一化历史遗留的投递类型值(旧库中的 dryrun → 站内信)。
-func (m *MailerConfig) normalizeLegacy() {
-	if m.Type == "dryrun" {
-		m.Type = MailerTypeInbox
+// EmailConfig is the email channel: one mailbox account sends the reports over
+// SMTP and, when reply research is on, receives the replies over IMAP.
+type EmailConfig struct {
+	// Enabled turns the channel on: reports are emailed to every push target of
+	// the subscription. At least one delivery channel must be enabled.
+	Enabled bool `json:"enabled"`
+	// Address is the mailbox account. It is the sender address of outgoing mail
+	// and, unless Smtp.Username or Imap.Username is set, the login name of both
+	// servers. Its domain selects the servers that finalize prefills.
+	Address string `json:"address"`
+	// Smtp is the outgoing server.
+	Smtp SmtpConfig `json:"smtp"`
+	// Imap is the incoming server; it is only used when reply research is on.
+	Imap ImapConfig `json:"imap"`
+	// Reply is the reply-driven research feature.
+	Reply ReplyConfig `json:"reply"`
+}
+
+// SmtpConfig is the outgoing SMTP server of the mailbox.
+type SmtpConfig struct {
+	// Host is the SMTP server address, such as smtp.qq.com.
+	Host string `json:"host"`
+	// Port is the SMTP port; 0 means 465 (implicit TLS). 587 usually means STARTTLS, with ssl: false.
+	Port int `json:"port"`
+	// Username is the login name; empty means the address of the mailbox.
+	Username string `json:"username,omitempty"`
+	// SSL selects implicit TLS; nil means auto by port: 465 → true, others → false (STARTTLS).
+	SSL *bool `json:"ssl"`
+}
+
+// LoginName returns the name to log in with: the username, or the address of
+// the mailbox when the username is not set.
+func (c SmtpConfig) LoginName(address string) string {
+	if c.Username != "" {
+		return c.Username
+	}
+	return address
+}
+
+// ImapConfig is the incoming IMAP server of the mailbox.
+type ImapConfig struct {
+	// Host is the IMAP server address, such as imap.qq.com.
+	Host string `json:"host"`
+	// Port is the IMAP port; 0 means 993 (implicit TLS). 143 usually means STARTTLS, with ssl: false.
+	Port int `json:"port"`
+	// Username is the login name; empty means the address of the mailbox. Set it
+	// when the mailbox that receives replies is a different account.
+	Username string `json:"username,omitempty"`
+	// SSL selects implicit TLS; nil means auto by port: 993 → true, others → false (STARTTLS).
+	SSL *bool `json:"ssl"`
+}
+
+// LoginName returns the name to log in with: the username, or the address of
+// the mailbox when the username is not set.
+func (c ImapConfig) LoginName(address string) string {
+	if c.Username != "" {
+		return c.Username
+	}
+	return address
+}
+
+// MailboxConfig maps the settings and the resolved password to the connection
+// data of the mailbox client; address is the account the login name falls back to.
+func (c ImapConfig) MailboxConfig(address, password string) mailbox.Config {
+	return mailbox.Config{
+		Host:     c.Host,
+		Port:     c.Port,
+		Username: c.LoginName(address),
+		Password: password,
+		SSL:      c.SSL,
 	}
 }
 
-// SmtpConfig 是内置 SMTP 发件邮箱配置(服务内置的发送通道)。
-type SmtpConfig struct {
-	// Host 是 SMTP 服务地址,如 smtp.qq.com / smtp.163.com / smtp.gmail.com。
-	Host string `json:"host"`
-	// Port 是 SMTP 端口;默认 465(隐式 TLS)。587 通常为 STARTTLS,配合 ssl: false。
-	Port int `json:"port"`
-	// Username 是 SMTP 登录用户名,通常是发件邮箱本身。
-	Username string `json:"username"`
-	// From 是发件人地址(展示在邮件 From 头)。
-	From string `json:"from"`
-	// SSL 是否使用隐式 TLS;nil 时按端口判断:465 → true,其余 → false(自动尝试 STARTTLS)。
-	SSL *bool `json:"ssl"`
+// ReplyConfig is the reply-driven research feature: a user replies to a pushed
+// report by email, the reply is received from the mailbox, researched in depth
+// and answered in the same thread. It requires the email channel to be on.
+type ReplyConfig struct {
+	// Enabled turns the feature on.
+	Enabled bool `json:"enabled"`
+	// PollIntervalSec is the interval between inbox polls; 0 means the default.
+	PollIntervalSec int `json:"poll_interval_sec"`
+	// MaxStep is the agent loop budget of one research run; 0 means the default.
+	MaxStep int `json:"max_step"`
+	// ReplyTo is the address replies should be sent to when it differs from the
+	// sender address; empty means no Reply-To header. Set it together with
+	// Imap.Username when the mailbox that receives replies is another account.
+	ReplyTo string `json:"reply_to,omitempty"`
+}
+
+// Defaults and bounds of the email channel.
+const (
+	// DefaultSMTPPort is the SMTP port used when none is configured (implicit TLS).
+	DefaultSMTPPort = 465
+	// DefaultIMAPPort is the IMAP port used when none is configured (implicit TLS).
+	DefaultIMAPPort = 993
+	// DefaultReplyPollIntervalSec is the inbox poll interval used when none is configured.
+	DefaultReplyPollIntervalSec = 60
+	// MinReplyPollIntervalSec is the shortest poll interval accepted.
+	MinReplyPollIntervalSec = 15
+	// DefaultReplyMaxStep is the research step budget used when none is configured.
+	DefaultReplyMaxStep = 30
+	// MaxReplyMaxStep is the largest research step budget accepted.
+	MaxReplyMaxStep = 100
+)
+
+// FillDefaults fills the defaults of the email channel and prefills the servers
+// of a recognized provider. Only empty fields are touched, so servers entered
+// by hand are kept. It is exported for the settings connectivity test, which
+// runs on form values that were never saved and so never finalized.
+func (e *EmailConfig) FillDefaults() {
+	if p, ok := mailbox.PresetFor(e.Address); ok {
+		if e.Smtp.Host == "" {
+			e.Smtp.Host, e.Smtp.Port = p.SMTP.Host, p.SMTP.Port
+		}
+		if e.Imap.Host == "" {
+			e.Imap.Host, e.Imap.Port = p.IMAP.Host, p.IMAP.Port
+		}
+	}
+	if e.Smtp.Port == 0 {
+		e.Smtp.Port = DefaultSMTPPort
+	}
+	if e.Imap.Port == 0 {
+		e.Imap.Port = DefaultIMAPPort
+	}
+	if e.Reply.PollIntervalSec == 0 {
+		e.Reply.PollIntervalSec = DefaultReplyPollIntervalSec
+	}
+	if e.Reply.MaxStep == 0 {
+		e.Reply.MaxStep = DefaultReplyMaxStep
+	}
+}
+
+// Validate checks the email channel. A disabled channel is valid as it is (its
+// settings are kept for when it is turned on), except that reply research
+// cannot run without it.
+func (e EmailConfig) Validate() error {
+	if e.Reply.Enabled && !e.Enabled {
+		return errors.New("email.reply.enabled requires email.enabled: only real email can be replied to")
+	}
+	if !e.Enabled {
+		return nil
+	}
+	// A bare address is required: the same string is the login name by default.
+	if addr, err := mail.ParseAddress(e.Address); err != nil || addr.Address != e.Address {
+		return fmt.Errorf("email.address must be a single address, got %q", e.Address)
+	}
+	if e.Smtp.Host == "" {
+		return errors.New("email.smtp.host is required when email.enabled is set (it is prefilled from a known provider domain)")
+	}
+	if e.Smtp.Port < 1 || e.Smtp.Port > 65535 {
+		return fmt.Errorf("email.smtp.port must be a valid port, got %d", e.Smtp.Port)
+	}
+	if !e.Reply.Enabled {
+		return nil
+	}
+	if e.Imap.Host == "" {
+		return errors.New("email.imap.host is required when email.reply.enabled is set (it is prefilled from a known provider domain)")
+	}
+	if e.Imap.Port < 1 || e.Imap.Port > 65535 {
+		return fmt.Errorf("email.imap.port must be a valid port, got %d", e.Imap.Port)
+	}
+	if e.Reply.PollIntervalSec < MinReplyPollIntervalSec {
+		return fmt.Errorf("email.reply.poll_interval_sec must be >= %d, got %d", MinReplyPollIntervalSec, e.Reply.PollIntervalSec)
+	}
+	if e.Reply.MaxStep < 1 || e.Reply.MaxStep > MaxReplyMaxStep {
+		return fmt.Errorf("email.reply.max_step must be between 1 and %d, got %d", MaxReplyMaxStep, e.Reply.MaxStep)
+	}
+	if e.Reply.ReplyTo != "" {
+		if _, err := mail.ParseAddress(e.Reply.ReplyTo); err != nil {
+			return fmt.Errorf("email.reply.reply_to is not a valid address %q: %w", e.Reply.ReplyTo, err)
+		}
+	}
+	return nil
 }
 
 // DefaultSpaceName 是产物空间的缺省空间名(旧库包装与空配置回填时使用)。
@@ -335,13 +490,24 @@ const (
 	DefaultSearchBaseURL   = search.DefaultDeepSeekBaseURL
 )
 
-// SearchProviderConfig 是一个搜索服务提供方。
+// SearchProviderConfig is one endpoint of the search service.
 type SearchProviderConfig struct {
+	// Name is the stable identifier of the endpoint within the list. The service
+	// generates it when the endpoint is first saved and never shows it in the UI;
+	// the key of the endpoint is stored as search.<name>.api_key, so removing or
+	// reordering other endpoints never moves a key to a different endpoint.
+	Name string `json:"name,omitempty"`
 	// Type 是提供方类型,当前仅支持 deepseek。
 	Type string `json:"type"`
 	// BaseURL 是提供方 API 根地址。
 	BaseURL string `json:"base_url"`
 }
+
+// providerNamePattern limits the identifier of an endpoint: it becomes part of
+// a secret name (search.<name>.api_key).
+const providerNamePattern = `^[a-z0-9][a-z0-9._-]{0,63}$`
+
+var providerNameRe = regexp.MustCompile(providerNamePattern)
 
 // SearchConfig 是网页搜索服务配置:提供方按顺序回退(前一个出错时尝试下一个)。
 type SearchConfig struct {
@@ -349,7 +515,12 @@ type SearchConfig struct {
 	Providers []SearchProviderConfig `json:"providers"`
 }
 
-// finalize 补齐搜索服务配置:未配置任何提供方时回填内置默认(一个 DeepSeek 提供方)。
+// finalize backfills the built-in default when no endpoint is configured (one
+// DeepSeek endpoint) and generates the identifier of endpoints that have none
+// (endpoints stored before identifiers existed). The identifier derives from
+// the type: the first deepseek endpoint is "deepseek", so its key name
+// search.deepseek.api_key is the one the old type-keyed scheme stored, and
+// existing keys keep working after the upgrade.
 func (s *SearchConfig) finalize() {
 	if len(s.Providers) == 0 {
 		s.Providers = []SearchProviderConfig{{
@@ -357,17 +528,60 @@ func (s *SearchConfig) finalize() {
 			BaseURL: DefaultSearchBaseURL,
 		}}
 	}
+	taken := make(map[string]bool, len(s.Providers))
+	for _, p := range s.Providers {
+		if p.Name != "" {
+			taken[p.Name] = true
+		}
+	}
+	for i := range s.Providers {
+		if s.Providers[i].Name == "" {
+			s.Providers[i].Name = nextProviderName(s.Providers[i].Type, taken)
+		}
+	}
+}
+
+// nextProviderName returns the first free identifier derived from base: base
+// itself, then base-2, base-3 and so on. A base that cannot be used (empty or
+// outside the pattern) falls back to "provider"; Validate reports the type.
+func nextProviderName(base string, taken map[string]bool) string {
+	if !providerNameRe.MatchString(base) {
+		base = "provider"
+	}
+	for n := 1; ; n++ {
+		name := base
+		if n > 1 {
+			name = fmt.Sprintf("%s-%d", base, n)
+		}
+		if !taken[name] {
+			taken[name] = true
+			return name
+		}
+	}
 }
 
 // Validate 校验搜索服务配置。
-func (s *SearchConfig) Validate() error {
+func (s SearchConfig) Validate() error {
 	if len(s.Providers) == 0 {
 		return fmt.Errorf("search.providers 不能为空:请至少配置一个搜索服务提供方")
 	}
+	seen := make(map[string]bool, len(s.Providers))
 	for i, p := range s.Providers {
 		if err := p.Validate(); err != nil {
 			return fmt.Errorf("search.providers[%d]: %w", i, err)
 		}
+		// An empty name means "not assigned yet" (Finalize assigns it); a set
+		// name must be usable in a secret name and unique within the list.
+		if p.Name == "" {
+			continue
+		}
+		if !providerNameRe.MatchString(p.Name) {
+			return fmt.Errorf("search.providers[%d].name %q must match %s", i, p.Name, providerNamePattern)
+		}
+		if seen[p.Name] {
+			return fmt.Errorf("search.providers[%d].name %q is already used by another provider", i, p.Name)
+		}
+		seen[p.Name] = true
 	}
 	return nil
 }
@@ -504,13 +718,18 @@ func (c *Config) Validate() error {
 		return err
 	}
 
-	if err := c.Mailer.Validate(); err != nil {
-		return err
-	}
 	if err := c.Storage.Validate(); err != nil {
 		return err
 	}
 	if err := c.Search.Validate(); err != nil {
+		return err
+	}
+	// Delivery channels: at least one must be on for a report to reach anyone;
+	// the rest is checked by the channel itself.
+	if !c.Inbox.Enabled && !c.Email.Enabled {
+		return errors.New("at least one delivery channel (inbox or email) must be enabled")
+	}
+	if err := c.Email.Validate(); err != nil {
 		return err
 	}
 	return c.Runtime.Validate()
@@ -530,19 +749,6 @@ func (l LLMConfig) ValidateThinking() error {
 	}
 	if l.ReasoningEffort != "" && l.Thinking != ThinkingEnabled {
 		return fmt.Errorf("llm.reasoning_effort 只在 llm.thinking 为 %s 时生效", ThinkingEnabled)
-	}
-	return nil
-}
-
-// Validate 校验发送器配置。
-func (m *MailerConfig) Validate() error {
-	switch m.Type {
-	case MailerTypeInbox, MailerTypeSMTP:
-	default:
-		return fmt.Errorf("mailer.type 仅支持 站内信 / smtp,当前为 %q", m.Type)
-	}
-	if m.Type == MailerTypeSMTP && (m.Smtp.Host == "" || m.Smtp.From == "") {
-		return fmt.Errorf("mailer.type=smtp 时必须配置 mailer.smtp.host 与 mailer.smtp.from")
 	}
 	return nil
 }

@@ -107,3 +107,46 @@ func TestStripCodeFence(t *testing.T) {
 		})
 	}
 }
+
+func TestFragment(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string
+		bad  string
+	}{
+		{
+			name: "markdown becomes html",
+			body: "## 标题\n- 条目",
+			want: "<h2>标题</h2>",
+			bad:  "## 标题",
+		},
+		{
+			name: "html fragment passes through",
+			body: `<section><p>正文</p></section>`,
+			want: `<section><p>正文</p></section>`,
+		},
+		{
+			name: "a fenced html body is unwrapped",
+			body: "```html\n<p>正文</p>\n```",
+			want: "<p>正文</p>",
+		},
+		{
+			name: "dangerous content in a fragment is guarded",
+			body: `<section onclick="evil()"><script>alert(1)</script>正文</section>`,
+			want: "正文",
+			bad:  "<script",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Fragment(tc.body)
+			if !strings.Contains(got, tc.want) {
+				t.Errorf("Fragment(%q) = %q, want it to contain %q", tc.body, got, tc.want)
+			}
+			if tc.bad != "" && strings.Contains(got, tc.bad) {
+				t.Errorf("Fragment(%q) = %q, want it not to contain %q", tc.body, got, tc.bad)
+			}
+		})
+	}
+}

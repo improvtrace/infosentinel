@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,7 @@ import (
 	"github.com/tomasgdl/infosentinel/backend/internal/runner"
 	"github.com/tomasgdl/infosentinel/backend/internal/scheduler"
 	"github.com/tomasgdl/infosentinel/backend/pkg/logger"
+	"github.com/tomasgdl/infosentinel/backend/pkg/mailbox"
 	"github.com/tomasgdl/infosentinel/backend/pkg/storage"
 	"github.com/tomasgdl/infosentinel/frontend"
 )
@@ -49,16 +51,20 @@ type Deps struct {
 	// Preflight returns the startup preflight report; nil until the preflight has completed.
 	Preflight func() *runner.PreflightReport
 	// TestSearch tests the search service config with the form values (not persisted): sends
-	// one minimal query.
-	TestSearch func(ctx context.Context, cfg repository.SearchConfig, secret string) (string, error)
+	// one minimal query. keys maps the index of a provider to the key typed in the form.
+	TestSearch func(ctx context.Context, cfg repository.SearchConfig, keys map[int]string) (string, error)
 	// TestTarget sends a test email to a push target.
 	TestTarget func(name string) error
 	// TestLLM tests the LLM config with the form values (not persisted): sends one minimal chat
 	// request.
 	TestLLM func(ctx context.Context, cfg repository.LLMConfig, apiKey string) (string, error)
-	// TestMailer tests the mailer config with the form values (not persisted): sends a test
-	// email / writes a test artifact.
-	TestMailer func(ctx context.Context, cfg repository.MailerConfig, password, to string) (string, error)
+	// TestEmail tests the email channel settings with the form values (not persisted): sends
+	// a test email.
+	TestEmail func(ctx context.Context, cfg repository.EmailConfig, password, to string) (string, error)
+	// TestEmailIMAP tests the receiving side with the form values (not persisted): logs into
+	// the mailbox that receives replies. The two codes are the ones typed in the form: the
+	// shared code of the account and, when the receiving mailbox is another one, its own.
+	TestEmailIMAP func(ctx context.Context, cfg repository.EmailConfig, sharedCode, imapCode string) (string, error)
 	// Apply reloads the config from the database and rebuilds the scheduler.
 	Apply func() error
 	// Repo is the config store (including run records).
@@ -103,7 +109,9 @@ func New(d Deps, addr string) *khttp.Server {
 	api.GET("/settings", s.getSettings)
 	api.PUT("/settings/{section}", s.putSettings)
 	api.POST("/settings/llm/test", s.llmTestPost)
-	api.POST("/settings/mailer/test", s.mailerTestPost)
+	api.POST("/settings/email/test", s.emailTestPost)
+	api.POST("/settings/email/imap/test", s.emailIMAPTestPost)
+	api.GET("/settings/email/presets", s.emailPresetsGet)
 	api.POST("/settings/search/test", s.searchTestPost)
 	api.GET("/secrets", s.listSecrets)
 	api.DELETE("/secrets/{name}", s.deleteSecret)
@@ -257,7 +265,7 @@ func (s *Server) overview(ctx khttp.Context) error {
 		"nexts":         s.d.NextRuns(),
 		"recent_runs":   recent,
 		"targets":       cfg.Targets,
-		"mailer_type":   cfg.Mailer.Type,
+		"channels":      map[string]bool{"inbox": cfg.Inbox.Enabled, "email": cfg.Email.Enabled},
 	})
 }
 
@@ -540,7 +548,7 @@ func (s *Server) getSettings(ctx khttp.Context) error {
 	cfg := s.d.Config()
 	secrets, _ := s.d.Repo.ListSecrets(ctx)
 	return writeJSON(ctx, http.StatusOK, map[string]any{
-		"llm": cfg.LLM, "mailer": cfg.Mailer, "server": cfg.Server, "storage": cfg.Storage,
+		"llm": cfg.LLM, "inbox": cfg.Inbox, "email": cfg.Email, "server": cfg.Server, "storage": cfg.Storage,
 		"search": cfg.Search, "runtime": cfg.Runtime,
 		"secrets": secrets,
 	})
@@ -571,17 +579,47 @@ func (s *Server) putSettings(ctx khttp.Context) error {
 		cur.LLM = in.LLMConfig
 		secretName, secret = "llm.api_key", in.Secret
 		persist = func() error { return s.d.Repo.PutSetting(ctx, "llm", in.LLMConfig) }
-	case "mailer":
+	case "inbox":
+		var in repository.InboxConfig
+		if err := decode(ctx.Request(), &in); err != nil {
+			return apiError(ctx, http.StatusBadRequest, err)
+		}
+		cur.Inbox = in
+		persist = func() error { return s.d.Repo.PutSetting(ctx, "inbox", in) }
+	case "email":
 		var in struct {
-			repository.MailerConfig
+			repository.EmailConfig
+			// Secret is the authorization code of the mailbox (when non-empty it is
+			// encrypted and persisted as email.password); when left empty the stored
+			// code is left untouched.
 			Secret string `json:"secret"`
+			// IMAPSecret is a separate code for the receiving mailbox (persisted as
+			// email.imap.password), for when it is not the sending one; when left
+			// empty the stored one is left untouched.
+			IMAPSecret string `json:"imap_secret"`
 		}
 		if err := decode(ctx.Request(), &in); err != nil {
 			return apiError(ctx, http.StatusBadRequest, err)
 		}
-		cur.Mailer = in.MailerConfig
-		secretName, secret = "smtp.password", in.Secret
-		persist = func() error { return s.d.Repo.PutSetting(ctx, "mailer", in.MailerConfig) }
+		cur.Email = in.EmailConfig
+		// The finalized settings are persisted, so the servers prefilled from the
+		// address are stored with them.
+		persist = func() error { return s.d.Repo.PutSetting(ctx, "email", cur.Email) }
+		persistSecrets = func() error {
+			for name, code := range map[string]string{
+				config.NameEmailPassword:     in.Secret,
+				config.NameEmailIMAPPassword: in.IMAPSecret,
+			} {
+				if strings.TrimSpace(code) == "" {
+					continue
+				}
+				if err := s.d.Repo.SetSecret(ctx, name, code); err != nil {
+					return err
+				}
+				s.d.Log.Infow("secret saved", "name", name)
+			}
+			return nil
+		}
 	case "server":
 		var in repository.ServerConfig
 		if err := decode(ctx.Request(), &in); err != nil {
@@ -617,18 +655,23 @@ func (s *Server) putSettings(ctx khttp.Context) error {
 	case "search":
 		var in struct {
 			repository.SearchConfig
-			// Secret is the plaintext key of the first provider (when non-empty it is encrypted and
-			// persisted as search.<type>.api_key); when left empty the stored key is left untouched.
-			Secret string `json:"secret"`
+			// Secrets maps the position of an endpoint (1-based, as numbered in the
+			// form) to its plaintext key; when non-empty it is encrypted and
+			// persisted as search.<name>.api_key. Secret is the old single-key form
+			// and means the first endpoint. Positions left out keep their stored key.
+			Secrets map[string]string `json:"secrets"`
+			Secret  string            `json:"secret"`
 		}
 		if err := decode(ctx.Request(), &in); err != nil {
 			return apiError(ctx, http.StatusBadRequest, err)
 		}
-		if len(in.Providers) > 0 && strings.TrimSpace(in.Secret) != "" {
-			secretName, secret = config.SearchAPIKeyName(in.Providers[0].Type), in.Secret
-		}
+		// The endpoints before this save decide which keys follow and which go.
+		old := cur.Search
 		cur.Search = in.SearchConfig
-		persist = func() error { return s.d.Repo.PutSetting(ctx, "search", in.SearchConfig) }
+		// The finalized list is persisted, so the generated identifiers of new
+		// endpoints are stored with them.
+		persist = func() error { return s.d.Repo.PutSetting(ctx, "search", cur.Search) }
+		persistSecrets = func() error { return s.saveSearchKeys(ctx, old, cur.Search, in.Secrets, in.Secret) }
 	case "runtime":
 		var in repository.RuntimeConfig
 		if err := decode(ctx.Request(), &in); err != nil {
@@ -686,37 +729,67 @@ func (s *Server) llmTestPost(ctx khttp.Context) error {
 	return writeJSON(ctx, http.StatusOK, map[string]any{"ok": true, "message": msg})
 }
 
-// mailerTestPost sends a test email with the mailer config from the form (in in-app message mode
-// it writes a test artifact).
-// secret is the authorization code entered in the form (when empty the stored ciphertext is
-// used); to is an optional test recipient, defaulting to the recipient address of the first
-// email push target.
-func (s *Server) mailerTestPost(ctx khttp.Context) error {
+// emailTestPost sends a test email with the email settings from the form.
+// secret is the authorization code entered in the form (when empty the stored
+// ciphertext is used); to is an optional test recipient, defaulting to the
+// recipient address of the first email push target.
+func (s *Server) emailTestPost(ctx khttp.Context) error {
 	var in struct {
-		Config repository.MailerConfig `json:"config"`
-		Secret string                  `json:"secret"`
-		To     string                  `json:"to"`
+		Config repository.EmailConfig `json:"config"`
+		Secret string                 `json:"secret"`
+		To     string                 `json:"to"`
 	}
 	if err := decode(ctx.Request(), &in); err != nil {
 		return apiError(ctx, http.StatusBadRequest, err)
 	}
-	if s.d.TestMailer == nil {
-		return apiError(ctx, http.StatusServiceUnavailable, fmt.Errorf("mailer test unavailable"))
+	if s.d.TestEmail == nil {
+		return apiError(ctx, http.StatusServiceUnavailable, fmt.Errorf("email test unavailable"))
 	}
-	msg, err := s.d.TestMailer(ctx, in.Config, in.Secret, in.To)
+	msg, err := s.d.TestEmail(ctx, in.Config, in.Secret, in.To)
 	if err != nil {
 		return writeJSON(ctx, http.StatusOK, map[string]any{"ok": false, "message": err.Error()})
 	}
 	return writeJSON(ctx, http.StatusOK, map[string]any{"ok": true, "message": msg})
 }
 
+// emailIMAPTestPost logs into the mailbox that receives replies, with the email
+// settings from the form. secret is the shared code of the account entered in
+// the form and imapSecret a separate code of the receiving mailbox; when both
+// are empty the stored ciphertext is used.
+func (s *Server) emailIMAPTestPost(ctx khttp.Context) error {
+	var in struct {
+		Config     repository.EmailConfig `json:"config"`
+		Secret     string                 `json:"secret"`
+		IMAPSecret string                 `json:"imap_secret"`
+	}
+	if err := decode(ctx.Request(), &in); err != nil {
+		return apiError(ctx, http.StatusBadRequest, err)
+	}
+	if s.d.TestEmailIMAP == nil {
+		return apiError(ctx, http.StatusServiceUnavailable, fmt.Errorf("email test unavailable"))
+	}
+	msg, err := s.d.TestEmailIMAP(ctx, in.Config, in.Secret, in.IMAPSecret)
+	if err != nil {
+		return writeJSON(ctx, http.StatusOK, map[string]any{"ok": false, "message": err.Error()})
+	}
+	return writeJSON(ctx, http.StatusOK, map[string]any{"ok": true, "message": msg})
+}
+
+// emailPresetsGet returns the server settings of the common mailbox providers,
+// keyed by domain, for the settings page to prefill them from the address.
+func (s *Server) emailPresetsGet(ctx khttp.Context) error {
+	return writeJSON(ctx, http.StatusOK, mailbox.Presets())
+}
+
 // searchTestPost sends one minimal query with the search config from the form, verifying that
-// the search service and the key are usable.
-// secret is the key entered in the form (when empty it falls back to the stored ciphertext).
+// the search service and the keys are usable. secrets maps the position of an endpoint
+// (1-based) to the key typed in the form; secret is the old single-key form for the first
+// endpoint. Endpoints without a form key use their stored key.
 func (s *Server) searchTestPost(ctx khttp.Context) error {
 	var in struct {
-		Config repository.SearchConfig `json:"config"`
-		Secret string                  `json:"secret"`
+		Config  repository.SearchConfig `json:"config"`
+		Secrets map[string]string       `json:"secrets"`
+		Secret  string                  `json:"secret"`
 	}
 	if err := decode(ctx.Request(), &in); err != nil {
 		return apiError(ctx, http.StatusBadRequest, err)
@@ -724,11 +797,83 @@ func (s *Server) searchTestPost(ctx khttp.Context) error {
 	if s.d.TestSearch == nil {
 		return apiError(ctx, http.StatusServiceUnavailable, fmt.Errorf("search test unavailable"))
 	}
-	msg, err := s.d.TestSearch(ctx, in.Config, in.Secret)
+	keys, err := searchKeyPositions(in.Secrets, in.Secret, len(in.Config.Providers))
+	if err != nil {
+		return apiError(ctx, http.StatusBadRequest, err)
+	}
+	msg, err := s.d.TestSearch(ctx, in.Config, keys)
 	if err != nil {
 		return writeJSON(ctx, http.StatusOK, map[string]any{"ok": false, "message": err.Error()})
 	}
 	return writeJSON(ctx, http.StatusOK, map[string]any{"ok": true, "message": msg})
+}
+
+// searchKeyPositions maps the submitted keys to the index of the endpoint they
+// belong to. submitted is keyed by position (1-based); legacy is the old
+// single-key form for the first endpoint. count is the number of endpoints in
+// the config the keys go with.
+func searchKeyPositions(submitted map[string]string, legacy string, count int) (map[int]string, error) {
+	keys := make(map[int]string, len(submitted))
+	for pos, key := range submitted {
+		n, err := strconv.Atoi(pos)
+		if err != nil || n < 1 {
+			return nil, fmt.Errorf("search.secrets: %q is not a provider position", pos)
+		}
+		if n > count {
+			return nil, fmt.Errorf("search.secrets: provider position %d does not exist (the list has %d endpoints)", n, count)
+		}
+		keys[n-1] = key
+	}
+	if _, ok := keys[0]; !ok && strings.TrimSpace(legacy) != "" {
+		keys[0] = legacy
+	}
+	return keys, nil
+}
+
+// saveSearchKeys stores the keys submitted for the search endpoints and drops
+// the dedicated keys of endpoints that were removed. The config must already be
+// finalized, so every endpoint has its identifier.
+func (s *Server) saveSearchKeys(ctx context.Context, old, cur repository.SearchConfig, submitted map[string]string, legacy string) error {
+	keys, err := searchKeyPositions(submitted, legacy, len(cur.Providers))
+	if err != nil {
+		return err
+	}
+	for i, key := range keys {
+		if strings.TrimSpace(key) == "" {
+			continue
+		}
+		name := config.SearchAPIKeyName(cur.Providers[i].Name)
+		if err := s.d.Repo.SetSecret(ctx, name, key); err != nil {
+			return err
+		}
+		s.d.Log.Infow("secret saved", "name", name)
+	}
+
+	// The key of a removed endpoint goes with it, unless the endpoint is named
+	// after its type: that key is the type-level default other endpoints of the
+	// type fall back to.
+	remaining := make(map[string]bool, len(cur.Providers))
+	for _, p := range cur.Providers {
+		remaining[p.Name] = true
+	}
+	stored, err := s.d.Repo.ListSecrets(ctx)
+	if err != nil {
+		return err
+	}
+	for _, p := range old.Providers {
+		if p.Name == "" || p.Name == p.Type || remaining[p.Name] {
+			continue
+		}
+		name := config.SearchAPIKeyName(p.Name)
+		if !slices.Contains(stored, name) {
+			continue
+		}
+		if err := s.d.Repo.DeleteSecret(ctx, name); err != nil {
+			return err
+		}
+		s.d.Log.Infow("secret removed with its provider", "name", name)
+	}
+	return nil
 }
 
 // listSecrets only returns the names of configured secrets (no plaintext is returned).

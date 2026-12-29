@@ -76,6 +76,14 @@ func EmailHTML(subject, body string, generatedAt time.Time) string {
 		generatedAt.Format("2006-01-02 15:04"), convertBody(body))
 }
 
+// Fragment converts a report body into an HTML fragment the same way EmailHTML
+// does: an HTML fragment passes through with the light guard, anything else is
+// rendered as Markdown. It lets a caller compose a body out of several parts
+// before handing it to EmailHTML.
+func Fragment(body string) string {
+	return convertBody(body)
+}
+
 // convertBody 把报告正文转换为 HTML 片段:剥掉可能包裹全文的代码围栏后,
 // 以 "<" 开头视为 HTML 片段直通(轻量防护),其余按 Markdown 转换。
 func convertBody(body string) string {

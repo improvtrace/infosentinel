@@ -156,3 +156,133 @@ func TestSearchAPIKeyName(t *testing.T) {
 		t.Errorf("SearchAPIKeyName() = %q,期望 %q", got, want)
 	}
 }
+
+// TestSearchAPIKeyEndpointChain covers the resolution order of one endpoint:
+// its own key, then the type-level default, then the model key on the same host.
+func TestSearchAPIKeyEndpointChain(t *testing.T) {
+	own, typed := SearchAPIKeyName("deepseek-2"), SearchAPIKeyName(repository.SearchProviderDeepSeek)
+	cases := []struct {
+		name     string
+		secrets  map[string]string
+		endpoint string // the address of the endpoint
+		llm      string // the address of the model service
+		want     string
+	}{
+		{"own key wins over the type default and the model key",
+			map[string]string{own: "own", typed: "typed", NameLLMAPIKey: "llm"}, deepSeekHost, deepSeekHost, "own"},
+		{"type default beats the model key on the same host",
+			map[string]string{typed: "typed", NameLLMAPIKey: "llm"}, deepSeekHost, deepSeekHost, "typed"},
+		{"type default applies on a host different from the model service",
+			map[string]string{typed: "typed"}, otherHost, deepSeekHost, "typed"},
+		{"model key is the last resort on the same host",
+			map[string]string{NameLLMAPIKey: "llm"}, deepSeekHost, deepSeekHost, "llm"},
+		{"different host and no search key gives an empty key",
+			map[string]string{NameLLMAPIKey: "llm"}, otherHost, deepSeekHost, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := NewResolver(newFakeSecrets(tc.secrets))
+			endpoint := repository.SearchProviderConfig{Name: "deepseek-2", Type: repository.SearchProviderDeepSeek, BaseURL: tc.endpoint}
+			got, err := r.SearchAPIKey(t.Context(), endpoint, tc.llm)
+			if err != nil {
+				t.Fatalf("should not fail: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("SearchAPIKey() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestSearchAPIKeyOwnKeyError makes sure a failing read of the endpoint's own
+// key is reported instead of silently falling back to another key.
+func TestSearchAPIKeyOwnKeyError(t *testing.T) {
+	own := SearchAPIKeyName("deepseek-2")
+	secrets := newFakeSecrets(map[string]string{own: "own", SearchAPIKeyName(repository.SearchProviderDeepSeek): "typed"})
+	secrets.failOn = own
+	secrets.err = errors.New("decrypt failed")
+
+	r := NewResolver(secrets)
+	endpoint := repository.SearchProviderConfig{Name: "deepseek-2", Type: repository.SearchProviderDeepSeek, BaseURL: deepSeekHost}
+	if _, err := r.SearchAPIKey(t.Context(), endpoint, deepSeekHost); !errors.Is(err, secrets.err) {
+		t.Errorf("SearchAPIKey() error = %v, want the read error", err)
+	}
+}
+
+// TestSearchAPIKeyNamelessEndpoint keeps the behaviour for a provider without
+// an identifier: it resolves to the type-level key, as before identifiers existed.
+func TestSearchAPIKeyNamelessEndpoint(t *testing.T) {
+	r := NewResolver(newFakeSecrets(map[string]string{SearchAPIKeyName(repository.SearchProviderDeepSeek): "typed"}))
+	got, err := r.SearchAPIKey(t.Context(),
+		repository.SearchProviderConfig{Type: repository.SearchProviderDeepSeek, BaseURL: otherHost}, otherHost)
+	if err != nil {
+		t.Fatalf("should not fail: %v", err)
+	}
+	if got != "typed" {
+		t.Errorf("SearchAPIKey() = %q, want the type-level key", got)
+	}
+}
+
+func TestEmailPassword(t *testing.T) {
+	cases := []struct {
+		name     string
+		secrets  map[string]string
+		override string
+		want     string
+	}{
+		{"the stored code", map[string]string{NameEmailPassword: "stored"}, "", "stored"},
+		{"a form value wins", map[string]string{NameEmailPassword: "stored"}, "form value", "form value"},
+		{"a code stored before the channels were split", map[string]string{NameSMTPPassword: "legacy"}, "", "legacy"},
+		{"the new name wins over the old one", map[string]string{NameEmailPassword: "new", NameSMTPPassword: "legacy"}, "", "new"},
+		{"nothing stored", map[string]string{}, "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := NewResolver(newFakeSecrets(tc.secrets)).EmailPassword(t.Context(), tc.override, false)
+			if err != nil {
+				t.Fatalf("should not fail: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("EmailPassword() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	t.Run("missing and required", func(t *testing.T) {
+		if _, err := NewResolver(nil).EmailPassword(t.Context(), "", true); !errors.Is(err, ErrNotConfigured) {
+			t.Errorf("expected ErrNotConfigured, got %v", err)
+		}
+	})
+}
+
+func TestEmailIMAPPassword(t *testing.T) {
+	cases := []struct {
+		name     string
+		secrets  map[string]string
+		override string
+		want     string
+	}{
+		{"a form value wins", map[string]string{NameEmailIMAPPassword: "own", NameEmailPassword: "shared"}, "form value", "form value"},
+		{"the code of the receiving mailbox", map[string]string{NameEmailIMAPPassword: "own", NameEmailPassword: "shared"}, "", "own"},
+		{"the shared code when the mailbox has none", map[string]string{NameEmailPassword: "shared"}, "", "shared"},
+		{"the shared code stored under the old name", map[string]string{NameSMTPPassword: "legacy"}, "", "legacy"},
+		{"nothing stored", map[string]string{}, "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := NewResolver(newFakeSecrets(tc.secrets)).EmailIMAPPassword(t.Context(), tc.override, false)
+			if err != nil {
+				t.Fatalf("should not fail: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("EmailIMAPPassword() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	t.Run("missing and required", func(t *testing.T) {
+		if _, err := NewResolver(nil).EmailIMAPPassword(t.Context(), "", true); !errors.Is(err, ErrNotConfigured) {
+			t.Errorf("expected ErrNotConfigured, got %v", err)
+		}
+	})
+}

@@ -30,6 +30,10 @@ type Runner struct {
 	stateDir string // 去重状态目录(引导配置),每个主题一个 <topic>.json
 	log      *klog.Helper
 
+	// sendReply delivers the answer to an email reply; tests replace it. nil
+	// means the built-in sender.
+	sendReply replySender
+
 	mu      sync.Mutex
 	running map[string]struct{} // 正在执行的订阅与主题键(防并发守卫)
 }
@@ -98,39 +102,50 @@ func recordCtx() (context.Context, context.CancelFunc) {
 func (r *Runner) RecordedJob(sub repository.Subscription, runs repository.RunRepository, trigger string) func(ctx context.Context) error {
 	return func(ctx context.Context) error {
 		return r.withSlot(slotKeys(sub), func() error {
-			start := time.Now()
-			var runID int64
-			if runs != nil {
-				rctx, cancel := recordCtx()
-				id, err := runs.StartRun(rctx, sub.Name, trigger)
-				cancel()
-				if err != nil {
-					r.log.Warnw("run record start failed, execution unaffected",
-						"subscription", sub.Name, "error", err)
-				} else {
-					runID = id
-				}
-			}
-			digest, artifacts, err := r.RunTask(ctx, sub)
-			if runs != nil && runID > 0 {
-				// 独立 context 收尾:运行 ctx 可能已取消/超时
-				result := repository.RunResult{Artifacts: artifacts, Duration: time.Since(start)}
-				if err != nil {
-					result.Err = runError(err)
-				} else if digest != nil {
-					result.Subject, result.Body = digest.Subject, digest.Body
-				}
-				rctx, cancel := recordCtx()
-				ferr := runs.FinishRun(rctx, runID, result)
-				cancel()
-				if ferr != nil {
-					r.log.Warnw("run record finish failed",
-						"subscription", sub.Name, "error", ferr)
-				}
-			}
-			return err
+			return r.recorded(ctx, sub.Name, trigger, runs, func(ctx context.Context, runID int64) (*agent.Digest, []string, error) {
+				// The Message-ID encodes the record, so a reply to the report can be matched to it.
+				return r.RunTask(ctx, sub, pusher.MintMessageID(runID, r.cfg.Email.Address))
+			})
 		})
 	}
+}
+
+// recorded runs fn with a run record around it and returns fn's error. The
+// record is read and written with a detached context, so a cancelled run still
+// closes its record instead of leaving a stale running row. fn receives the ID
+// of the record, or 0 when there is none.
+func (r *Runner) recorded(ctx context.Context, subscription, trigger string, runs repository.RunRepository, fn func(ctx context.Context, runID int64) (*agent.Digest, []string, error)) error {
+	start := time.Now()
+	var runID int64
+	if runs != nil {
+		rctx, cancel := recordCtx()
+		id, err := runs.StartRun(rctx, subscription, trigger)
+		cancel()
+		if err != nil {
+			r.log.Warnw("run record start failed, execution unaffected",
+				"subscription", subscription, "error", err)
+		} else {
+			runID = id
+		}
+	}
+	digest, artifacts, err := fn(ctx, runID)
+	if runs != nil && runID > 0 {
+		// 独立 context 收尾:运行 ctx 可能已取消/超时
+		result := repository.RunResult{Artifacts: artifacts, Duration: time.Since(start)}
+		if err != nil {
+			result.Err = runError(err)
+		} else if digest != nil {
+			result.Subject, result.Body = digest.Subject, digest.Body
+		}
+		rctx, cancel := recordCtx()
+		ferr := runs.FinishRun(rctx, runID, result)
+		cancel()
+		if ferr != nil {
+			r.log.Warnw("run record finish failed",
+				"subscription", subscription, "error", ferr)
+		}
+	}
+	return err
 }
 
 // runError 转译运行失败的记录文案:运行被取消/超时时给出可读原因。
@@ -154,18 +169,19 @@ func slotKeys(sub repository.Subscription) []string {
 
 // RunTask 执行一个订阅:整体意图分组 → 逐组采集 → 合成 → 推送到全部目标,
 // 返回最终报告与写入的产物路径(DSN 列表)。
-func (r *Runner) RunTask(ctx context.Context, sub repository.Subscription) (*agent.Digest, []string, error) {
+// messageID 是出站邮件的 Message-ID;为空时由邮件通道生成(没有运行记录的执行,如 CLI)。
+func (r *Runner) RunTask(ctx context.Context, sub repository.Subscription, messageID string) (*agent.Digest, []string, error) {
 	start := time.Now()
 
 	apiKey, err := r.secrets.LLMAPIKey(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	// 授权码在采集前解析:smtp 模式下缺授权码应当立即失败,而不是采集完才发现
-	var smtpPassword string
-	if r.cfg.Mailer.Type == repository.MailerTypeSMTP {
-		if smtpPassword, err = r.secrets.SMTPPassword(ctx); err != nil {
-			return nil, nil, fmt.Errorf("解析 SMTP 授权码: %w", err)
+	// 授权码在采集前解析:邮箱渠道开启时缺授权码应当立即失败,而不是采集完才发现
+	var emailPassword string
+	if r.cfg.Email.Enabled {
+		if emailPassword, err = r.secrets.EmailPassword(ctx, "", true); err != nil {
+			return nil, nil, fmt.Errorf("解析邮箱授权码: %w", err)
 		}
 	}
 	// 搜索服务每次运行重新构建:熔断按运行计,上一轮的失败不影响这一轮
@@ -249,38 +265,16 @@ func (r *Runner) RunTask(ctx context.Context, sub repository.Subscription) (*age
 		return nil, nil, err
 	}
 
-	// 推送到全部目标:单个目标失败不影响其他目标,最后汇总报错;
-	// 站内信模式收集写入的产物 DSN,记入运行记录
-	var pushErrs []error
-	var artifacts []string
-	for _, ref := range sub.Targets {
-		target := r.cfg.TargetByName(ref)
-		if target == nil {
-			pushErrs = append(pushErrs, fmt.Errorf("推送目标 %q 不存在", ref))
-			continue
-		}
-		p, err := pusher.New(target, &r.cfg.Mailer, smtpPassword, r.spaces, sub.Space)
-		if err != nil {
-			pushErrs = append(pushErrs, err)
-			continue
-		}
-		res, err := p.Push(ctx, &pusher.Message{
-			Subscription: sub.Name,
-			Subject:      digest.Subject,
-			Body:         digest.Body,
-		})
-		if err != nil {
-			pushErrs = append(pushErrs, fmt.Errorf("推送到 %q: %w", ref, err))
-			continue
-		}
-		r.log.Infow("push completed",
-			"subscription", sub.Name, "target", ref, "detail", res.Detail)
-		artifacts = append(artifacts, res.Artifacts...)
-	}
-
+	artifacts, err := r.deliver(ctx, &sub, &pusher.Message{
+		Subscription: sub.Name,
+		Subject:      digest.Subject,
+		Body:         digest.Body,
+		MessageID:    messageID,
+		ReplyTo:      r.replyTo(),
+	}, emailPassword)
 	// 全部推送成功才持久化去重状态:失败重跑不会漏内容
-	if len(pushErrs) > 0 {
-		return digest, artifacts, fmt.Errorf("订阅 %q 推送未全部成功: %w", sub.Name, joinErrors(pushErrs))
+	if err != nil {
+		return digest, artifacts, err
 	}
 	for _, store := range stores {
 		if err := store.Save(time.Now()); err != nil {
@@ -294,6 +288,58 @@ func (r *Runner) RunTask(ctx context.Context, sub repository.Subscription) (*age
 		"duration", time.Since(start).Round(time.Millisecond).String(),
 	)
 	return digest, artifacts, nil
+}
+
+// deliver hands a report to the delivery channels and returns the artifacts it
+// wrote. The inbox channel writes one copy to the artifact space of the
+// subscription; the email channel sends to every push target of it. Each channel
+// delivers on its own: a failing target does not stop the others, and the
+// errors are joined at the end. A report that reached nobody is an error: that
+// is a configuration problem (the inbox channel is on but the subscription has
+// no space, and email is off), not a success.
+func (r *Runner) deliver(ctx context.Context, sub *repository.Subscription, msg *pusher.Message, emailPassword string) ([]string, error) {
+	var errs []error
+	var artifacts []string
+	attempted := 0
+	if r.cfg.Inbox.Enabled && sub.Space != "" {
+		attempted++
+		res, err := pusher.NewInbox(r.spaces, sub.Space).Push(ctx, msg)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("inbox copy in space %q: %w", sub.Space, err))
+		} else {
+			r.log.Infow("push completed", "subscription", sub.Name, "channel", "inbox", "detail", res.Detail)
+			artifacts = append(artifacts, res.Artifacts...)
+		}
+	}
+	if r.cfg.Email.Enabled {
+		for _, ref := range sub.Targets {
+			attempted++
+			target := r.cfg.TargetByName(ref)
+			if target == nil {
+				errs = append(errs, fmt.Errorf("push target %q does not exist", ref))
+				continue
+			}
+			p, err := pusher.NewEmail(target, &r.cfg.Email, emailPassword)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			res, err := p.Push(ctx, msg)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("push to %q: %w", ref, err))
+				continue
+			}
+			r.log.Infow("push completed",
+				"subscription", sub.Name, "channel", "email", "target", ref, "detail", res.Detail)
+		}
+	}
+	if attempted == 0 {
+		errs = append(errs, errors.New("the report was delivered to no channel: the inbox channel needs an artifact space on the subscription, or the email channel must be on"))
+	}
+	if len(errs) > 0 {
+		return artifacts, fmt.Errorf("subscription %q was not fully delivered: %w", sub.Name, joinErrors(errs))
+	}
+	return artifacts, nil
 }
 
 // groupStatePaths 返回组内全部主题的去重状态文件路径(主题级,跨订阅共享)。

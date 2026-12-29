@@ -46,7 +46,7 @@ export default function Dashboard() {
     <div>
       <PageHead
         title="概览"
-        desc={`发送通道 ${ov.mailer_type === 'smtp' ? '邮件(SMTP)' : '站内信'};历史保存在进程内存,持久化报告见产物空间`}
+        desc={`投递渠道 ${[ov.channels.inbox && '站内信', ov.channels.email && '邮箱'].filter(Boolean).join(' + ') || '未开启'};历史保存在进程内存,持久化报告见产物空间`}
         actions={
           <button className="btn btn-ghost btn-sm" onClick={load}>
             <IconRefresh width={14} height={14} /> 刷新

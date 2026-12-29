@@ -2,8 +2,11 @@ package runner
 
 import (
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"testing"
 
 	"github.com/tomasgdl/infosentinel/backend/internal/config"
@@ -136,6 +139,79 @@ func TestPreflight(t *testing.T) {
 			t.Errorf("搜索服务应未通过,得到 %+v", c)
 		}
 	})
+}
+
+func TestPreflightEmailIMAP(t *testing.T) {
+	withKey := func(secrets map[string]string) *config.Resolver {
+		secrets[config.NameLLMAPIKey] = "k"
+		return config.NewResolver(&fakeSecretRepo{values: secrets})
+	}
+	inboundCheck := func(rn *Runner) Check {
+		report := rn.Preflight(t.Context())
+		c, ok := checkByName(report, CheckEmailIMAP)
+		if !ok {
+			t.Fatalf("the report has no %q check: %+v", CheckEmailIMAP, report.Checks)
+		}
+		return c
+	}
+
+	t.Run("skipped while the feature is off", func(t *testing.T) {
+		base := newBackend(t, false)
+		if c := inboundCheck(newPreflightRunner(base, base, withKey(map[string]string{}))); !c.Skipped || c.OK {
+			t.Errorf("want a skipped check, got %+v", c)
+		}
+	})
+
+	t.Run("skipped without an authorization code", func(t *testing.T) {
+		base := newBackend(t, false)
+		rn := newPreflightRunner(base, base, withKey(map[string]string{}))
+		rn.cfg.Email = repository.EmailConfig{
+			Enabled: true,
+			Address: "bot@qq.com",
+			Imap:    repository.ImapConfig{Host: "imap.qq.com"},
+			Reply:   repository.ReplyConfig{Enabled: true},
+		}
+		if c := inboundCheck(rn); !c.Skipped || c.OK {
+			t.Errorf("want a skipped check, got %+v", c)
+		}
+	})
+
+	t.Run("fails when the mailbox is unreachable", func(t *testing.T) {
+		base := newBackend(t, false)
+		// A server started and closed at once: its address refuses connections.
+		closed := httptest.NewServer(http.NotFoundHandler())
+		host, port := hostPort(t, closed.URL)
+		closed.Close()
+		rn := newPreflightRunner(base, base, withKey(map[string]string{config.NameEmailPassword: "code"}))
+		rn.cfg.Email = repository.EmailConfig{
+			Enabled: true,
+			Address: "bot@qq.com",
+			Imap:    repository.ImapConfig{Host: host, Port: port},
+			Reply:   repository.ReplyConfig{Enabled: true},
+		}
+		c := inboundCheck(rn)
+		if c.OK || c.Skipped || c.Message == "" {
+			t.Errorf("want a failed check with a reason, got %+v", c)
+		}
+	})
+}
+
+// hostPort splits a stub URL into the host and port the IMAP client dials.
+func hostPort(t *testing.T, rawURL string) (string, int) {
+	t.Helper()
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		t.Fatalf("parse %s: %v", rawURL, err)
+	}
+	host, portText, err := net.SplitHostPort(u.Host)
+	if err != nil {
+		t.Fatalf("split %s: %v", u.Host, err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatalf("port %s: %v", portText, err)
+	}
+	return host, port
 }
 
 func TestPreflightReportHasProblem(t *testing.T) {

@@ -67,7 +67,16 @@ func newSearchStub(t *testing.T) (string, <-chan string) {
 
 func oneProvider(baseURL string) repository.SearchConfig {
 	return repository.SearchConfig{Providers: []repository.SearchProviderConfig{
-		{Type: repository.SearchProviderDeepSeek, BaseURL: baseURL},
+		{Name: repository.SearchProviderDeepSeek, Type: repository.SearchProviderDeepSeek, BaseURL: baseURL},
+	}}
+}
+
+// twoProviders builds a chain of two endpoints of the same type; the second is
+// named deepseek-2, as Finalize would name it.
+func twoProviders(first, second string) repository.SearchConfig {
+	return repository.SearchConfig{Providers: []repository.SearchProviderConfig{
+		{Name: repository.SearchProviderDeepSeek, Type: repository.SearchProviderDeepSeek, BaseURL: first},
+		{Name: "deepseek-2", Type: repository.SearchProviderDeepSeek, BaseURL: second},
 	}}
 }
 
@@ -108,10 +117,10 @@ func TestBuildSearchChain(t *testing.T) {
 		}
 	})
 
-	t.Run("表单密钥用于第一个提供方", func(t *testing.T) {
+	t.Run("form key replaces the stored key of its provider", func(t *testing.T) {
 		base, auths := newSearchStub(t)
 		cfg := &repository.Config{Search: oneProvider(base)}
-		dep := SearchDeps{Cfg: cfg, SecretOverride: "form-key"}
+		dep := SearchDeps{Cfg: cfg, SecretOverrides: map[int]string{0: "form-key"}}
 
 		chain, err := BuildSearchChain(t.Context(), dep)
 		if err != nil {
@@ -121,7 +130,43 @@ func TestBuildSearchChain(t *testing.T) {
 			t.Fatalf("Search: %v", err)
 		}
 		if got := <-auths; got != "Bearer form-key" {
-			t.Errorf("鉴权头 = %q,期望使用表单密钥", got)
+			t.Errorf("authorization header = %q, want the form key", got)
+		}
+	})
+
+	t.Run("each endpoint gets its own key", func(t *testing.T) {
+		// The first endpoint records the key it was called with and fails, so the
+		// chain falls through to the second one.
+		firstAuths := make(chan string, 8)
+		first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			firstAuths <- r.Header.Get("Authorization")
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		t.Cleanup(first.Close)
+		second, secondAuths := newSearchStub(t)
+
+		cfg := &repository.Config{Search: twoProviders(first.URL, second)}
+		repo := &fakeSecretRepo{values: map[string]string{
+			config.SearchAPIKeyName("deepseek-2"):                      "stored-second",
+			config.SearchAPIKeyName(repository.SearchProviderDeepSeek): "stored-first",
+		}}
+		dep := SearchDeps{Cfg: cfg, Secrets: config.NewResolver(repo), SecretOverrides: map[int]string{0: "form-first"}}
+
+		chain, err := BuildSearchChain(t.Context(), dep)
+		if err != nil {
+			t.Fatalf("BuildSearchChain: %v", err)
+		}
+		if chain.Len() != 2 {
+			t.Fatalf("chain has %d providers, want 2", chain.Len())
+		}
+		if _, err := chain.Search(t.Context(), search.Query{Text: "x"}); err != nil {
+			t.Fatalf("Search: %v", err)
+		}
+		if got := <-firstAuths; got != "Bearer form-first" {
+			t.Errorf("first endpoint authorization = %q, want the form key", got)
+		}
+		if got := <-secondAuths; got != "Bearer stored-second" {
+			t.Errorf("second endpoint authorization = %q, want its own stored key", got)
 		}
 	})
 

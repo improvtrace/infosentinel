@@ -32,8 +32,9 @@ type searchResultItem struct {
 type searchToolParams struct {
 	// Query is the search keywords
 	Query string `json:"query" jsonschema_description:"search query keywords"`
-	// TimeRange limits the time range: d (one day) / w (one week) / m (one month); defaults to w
-	TimeRange string `json:"time_range,omitempty" jsonschema_description:"result time range: d=day, w=week, m=month; default w"`
+	// TimeRange limits the time range: d (one day) / w (one week) / m (one month) /
+	// a (any time, for background material); defaults to w
+	TimeRange string `json:"time_range,omitempty" jsonschema_description:"result time range: d=day, w=week, m=month, a=any time; default w"`
 }
 
 // searchTool holds the dependencies of the search_web tool.
@@ -99,7 +100,9 @@ func (t *searchTool) invoke(ctx context.Context, params *searchToolParams) (stri
 	return friendlyResult(map[string]any{"results": items}), nil
 }
 
-// timeRangeStart converts time_range (d/w/m, default w) into the lower bound on publish time.
+// timeRangeStart converts time_range (d/w/m, default w) into the lower bound on
+// publish time. "a" (any time) returns a nil bound: background material is
+// often older than a month.
 func timeRangeStart(timeRange string) (*time.Time, error) {
 	var span time.Duration
 	switch timeRange {
@@ -109,8 +112,10 @@ func timeRangeStart(timeRange string) (*time.Time, error) {
 		span = 7 * 24 * time.Hour
 	case "m":
 		span = 30 * 24 * time.Hour
+	case "a":
+		return nil, nil
 	default:
-		return nil, fmt.Errorf("time_range must be one of: d, w, m")
+		return nil, fmt.Errorf("time_range must be one of: d, w, m, a")
 	}
 	start := time.Now().Add(-span)
 	return &start, nil
