@@ -88,9 +88,8 @@ func (r *Runner) correlate(ctx context.Context, msg mailbox.Message, runs reposi
 // answerReply researches the question of the reply and sends the report back
 // into the thread. It returns what was sent, for the run record.
 func (r *Runner) answerReply(ctx context.Context, msg mailbox.Message, orig *repository.RunRecord, runID int64) (*agent.Digest, []string, error) {
-	if r.cfg.Mailer.Type != repository.MailerTypeSMTP {
-		return nil, nil, fmt.Errorf("reply research needs mailer.type %q, got %q",
-			repository.MailerTypeSMTP, r.cfg.Mailer.Type)
+	if !r.cfg.Email.Enabled {
+		return nil, nil, errors.New("reply research needs the email channel to be on")
 	}
 	apiKey, err := r.secrets.LLMAPIKey(ctx)
 	if err != nil {
@@ -98,9 +97,9 @@ func (r *Runner) answerReply(ctx context.Context, msg mailbox.Message, orig *rep
 	}
 	// The authorization code is resolved before the research starts: a missing
 	// one must fail at once, not after minutes of work.
-	smtpPassword, err := r.secrets.SMTPPassword(ctx)
+	emailPassword, err := r.secrets.EmailPassword(ctx, "", true)
 	if err != nil {
-		return nil, nil, fmt.Errorf("resolve SMTP authorization code: %w", err)
+		return nil, nil, fmt.Errorf("resolve mailbox authorization code: %w", err)
 	}
 	// Built per job like a subscription run, so the circuit breaker starts fresh.
 	searchChain, err := BuildSearchChain(ctx, SearchDeps{Cfg: r.cfg, Secrets: r.secrets, Log: r.log})
@@ -130,11 +129,11 @@ func (r *Runner) answerReply(ctx context.Context, msg mailbox.Message, orig *rep
 		Subscription: orig.Subscription,
 		Subject:      replySubject(msg.Subject),
 		Body:         body,
-		MessageID:    pusher.MintMessageID(runID, r.cfg.Mailer.Smtp.From),
+		MessageID:    pusher.MintMessageID(runID, r.cfg.Email.Address),
 		InReplyTo:    msg.ID,
 		References:   threadReferences(msg),
 	}
-	res, err := r.deliverReply(ctx, msg.From, r.replySpace(orig.Subscription), smtpPassword, answer)
+	res, err := r.deliverReply(ctx, msg.From, r.replySpace(orig.Subscription), emailPassword, answer)
 	if err != nil {
 		return nil, nil, fmt.Errorf("send reply: %w", err)
 	}
@@ -145,23 +144,35 @@ func (r *Runner) answerReply(ctx context.Context, msg mailbox.Message, orig *rep
 
 // deliverReply sends the answer with the test seam when one is set, otherwise
 // through the built-in sender.
-func (r *Runner) deliverReply(ctx context.Context, to, space, smtpPassword string, msg *pusher.Message) (*pusher.Result, error) {
+func (r *Runner) deliverReply(ctx context.Context, to, space, emailPassword string, msg *pusher.Message) (*pusher.Result, error) {
 	if r.sendReply != nil {
 		return r.sendReply(ctx, to, space, msg)
 	}
-	return r.defaultSendReply(ctx, to, space, smtpPassword, msg)
+	return r.defaultSendReply(ctx, to, space, emailPassword, msg)
 }
 
-// defaultSendReply sends the answer through the built-in sender and archives
-// it in the given space. The reply goes to the sender only and carries no
-// title prefix: the subject is the one of the thread.
-func (r *Runner) defaultSendReply(ctx context.Context, to, space, smtpPassword string, msg *pusher.Message) (*pusher.Result, error) {
+// defaultSendReply sends the answer through the built-in sender and archives a
+// copy in the given space when there is one; a failed archive does not undo the
+// sent reply, its reason is appended to the detail. The reply goes to the sender
+// only and carries no title prefix: the subject is the one of the thread.
+func (r *Runner) defaultSendReply(ctx context.Context, to, space, emailPassword string, msg *pusher.Message) (*pusher.Result, error) {
 	target := &repository.Target{Name: "reply", Type: "email", To: to}
-	p, err := pusher.New(target, &r.cfg.Mailer, smtpPassword, r.spaces, space)
+	p, err := pusher.NewEmail(target, &r.cfg.Email, emailPassword)
 	if err != nil {
 		return nil, err
 	}
-	return p.Push(ctx, msg)
+	res, err := p.Push(ctx, msg)
+	if err != nil || space == "" {
+		return res, err
+	}
+	archive, err := pusher.NewInbox(r.spaces, space).Push(ctx, msg)
+	if err != nil {
+		res.Detail += fmt.Sprintf(" (archive failed: %v)", err)
+		return res, nil
+	}
+	res.Artifacts = append(res.Artifacts, archive.Artifacts...)
+	res.Detail += "; " + archive.Detail
+	return res, nil
 }
 
 // replySpace returns the artifact space of a subscription; empty when the
@@ -174,10 +185,10 @@ func (r *Runner) replySpace(subscription string) string {
 }
 
 // replyTo returns the address replies to a report should be sent to; empty
-// means the sender address. It is only set while the inbound feature is on.
+// means the sender address. It is only set while reply research is on.
 func (r *Runner) replyTo() string {
-	if r.cfg.Inbound.Enabled {
-		return r.cfg.Inbound.ReplyTo
+	if r.cfg.Email.Reply.Enabled {
+		return r.cfg.Email.Reply.ReplyTo
 	}
 	return ""
 }

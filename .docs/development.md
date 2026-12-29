@@ -94,11 +94,12 @@ npm run build   # tsc --noEmit + vite build
 | `GET /api/config` | 当前生效配置 |
 | `GET/POST /api/topics` · `PUT/DELETE /api/topics/{name}` | 主题 CRUD |
 | `GET/POST /api/targets` · `PUT/DELETE /api/targets/{name}` | 推送目标 CRUD |
-| `POST /api/targets/{name}/test` | 发送测试邮件 |
+| `POST /api/targets/{name}/test` | 向推送目标发测试邮件(邮箱渠道关闭时写入一个测试产物) |
 | `GET/POST /api/subscriptions` · `PUT/DELETE /api/subscriptions/{name}` | 订阅 CRUD(名称即订阅身份;`{name, topics[], synthesis, cron, targets[], space}`) |
 | `POST /api/subscriptions/{name}/run` | 手动触发(运行中 409) |
-| `GET /api/settings` · `PUT /api/settings/{llm\|mailer\|server\|storage\|search\|runtime\|inbound}` | 全局设置(请求体可附带 `secret` 字段,随保存一并加密落库,对应分区密钥 `llm.api_key` / `smtp.password` / `imap.password`;storage 段另附 `secrets` 表(`{空间名: 密码}`,加密为 `storage.<空间名>.password`);search 段按接入点附 `secrets` 表(`{序号: 密钥}`,序号为提供方卡片编号,加密为 `search.<接入点标识>.api_key`,保存时服务为缺少标识的提供方生成标识并落库,被删除提供方的专属密钥一并删除;旧的 `secret` 字段仍兼容,表示第一个提供方)。旧库扁平 storage JSON 由 `Finalize()` 包装为 `spaces[]`) |
-| `POST /api/settings/llm/test` · `POST /api/settings/mailer/test` · `POST /api/settings/search/test` · `POST /api/settings/inbound/test` | 测试模型 / 发送器 / 搜索服务 / 收信邮箱配置(表单值,不落库;搜索段的 `secrets` 表按序号指定各提供方的表单密钥,留空用已保存密钥) |
+| `GET /api/settings` · `PUT /api/settings/{llm\|inbox\|email\|server\|storage\|search\|runtime}` | 全局设置(请求体可附带 `secret` 字段,随保存一并加密落库,对应分区密钥 `llm.api_key` / `email.password`;email 段另可附 `imap_secret`(`email.imap.password`),保存时服务为缺少服务器的邮箱按域名预填;storage 段另附 `secrets` 表(`{空间名: 密码}`,加密为 `storage.<空间名>.password`);search 段按接入点附 `secrets` 表(`{序号: 密钥}`,序号为提供方卡片编号,加密为 `search.<接入点标识>.api_key`,保存时服务为缺少标识的提供方生成标识并落库,被删除提供方的专属密钥一并删除;旧的 `secret` 字段仍兼容,表示第一个提供方)。旧库扁平 storage JSON 由 `Finalize()` 包装为 `spaces[]`) |
+| `POST /api/settings/llm/test` · `POST /api/settings/email/test` · `POST /api/settings/email/imap/test` · `POST /api/settings/search/test` | 测试模型 / 邮箱发信 / 邮箱收信 / 搜索服务配置(表单值,不落库;搜索段的 `secrets` 表按序号指定各提供方的表单密钥,留空用已保存密钥) |
+| `GET /api/settings/email/presets` | 常见邮箱服务商的 SMTP / IMAP 服务器表(按邮箱域名,供界面预填) |
 | `GET /api/secrets` · `DELETE /api/secrets/{name}` | 密钥名称 / 删除 |
 | `POST /api/apply` | 手动重载配置并重建调度 |
 | `GET /api/runs?subscription=&limit=` · `GET /api/runs/{id}` | 运行历史(subscription_runs 表持久化;记录含 `artifacts[]` 产物 DSN) |
@@ -127,9 +128,11 @@ make test    # go test -race ./...
 - `crypto`:往返加解密、错误主密钥、缺少主密钥
 - `logger`:文本日志格式(时间 级别 消息 key=value)与级别
 - `tools`:采集工具用 httptest mock;`runner`:并发守卫、回信任务(`reply_test.go`:用假发信替代 SMTP)、启动预检、
-  搜索链(各接入点各用各的密钥,表单密钥只覆盖所属接入点)
+  搜索链(各接入点各用各的密钥,表单密钥只覆盖所属接入点)、投递(站内信写一份 + 邮箱逐目标发,`deliver_test.go`)
 - `server`:搜索接入点密钥的保存与清理(`search_keys_test.go`:按序号存储、删除提供方时清理其专属密钥)
-- `config`:密钥解析(`resolver_test.go`):模型 / SMTP / IMAP / 逐空间密码,以及搜索接入点密钥的三级回退
+- `config`:密钥解析(`resolver_test.go`):模型 / 邮箱授权码(含旧版 `smtp.password` 回退)/ 逐空间密码,以及搜索接入点密钥的三级回退
+- `repository`:邮箱渠道校验与按域名预填(`model_test.go`);`data`:旧 `mailer` 行到两个渠道的映射(`data_test.go`)
+- `mailbox`:服务商预填表(`presets_test.go`)
 - `mailbox`:MIME 解析(base64 / quoted-printable / GBK / 纯 HTML)、引用拆分(各邮箱客户端的分隔格式)
 - `inbound`:收信轮询(假邮箱):发件人校验、不碰无关邮件、处理后才标记已读、停机取消
 - `pusher`:出站邮件的线程头(Message-ID / In-Reply-To / References)与运行记录 ID 的编解码

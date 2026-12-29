@@ -201,15 +201,16 @@ func newReplyRunner(base string) (*Runner, *capturedReply) {
 		}},
 		LLM:    repository.LLMConfig{BaseURL: base, Model: "test-model", TimeoutSec: 10},
 		Search: oneProvider(base),
-		Mailer: repository.MailerConfig{
-			Type: repository.MailerTypeSMTP,
-			Smtp: repository.SmtpConfig{Host: "smtp.qq.com", From: "bot@qq.com"},
+		Email: repository.EmailConfig{
+			Enabled: true,
+			Address: "bot@qq.com",
+			Smtp:    repository.SmtpConfig{Host: "smtp.qq.com"},
+			Reply:   repository.ReplyConfig{Enabled: true, ReplyTo: "replies@qq.com"},
 		},
-		Inbound: repository.InboundConfig{Enabled: true, ReplyTo: "replies@qq.com"},
 	}
 	secrets := config.NewResolver(&fakeSecretRepo{values: map[string]string{
-		config.NameLLMAPIKey:    "k",
-		config.NameSMTPPassword: "smtp-pass",
+		config.NameLLMAPIKey:     "k",
+		config.NameEmailPassword: "email-pass",
 	}})
 	rn := New(cfg, secrets, artifact.NewSpaces(), "", nil)
 	sent := &capturedReply{}
@@ -379,19 +380,19 @@ func TestReplyJobWithoutRunRepository(t *testing.T) {
 
 func TestReplyJobFailuresAreRecorded(t *testing.T) {
 	cases := []struct {
-		name   string
-		mailer string
-		fail   bool
-		want   string
+		name    string
+		emailOn bool
+		fail    bool
+		want    string
 	}{
-		{name: "research fails", mailer: repository.MailerTypeSMTP, fail: true, want: "research failed"},
-		{name: "in-app message mode cannot answer", mailer: repository.MailerTypeInbox, fail: false, want: "smtp"},
+		{name: "research fails", emailOn: true, fail: true, want: "research failed"},
+		{name: "the email channel off cannot answer", emailOn: false, fail: false, want: "email channel"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			stub := newResearchBackend(t, tc.fail)
 			rn, sent := newReplyRunner(stub.base)
-			rn.cfg.Mailer.Type = tc.mailer
+			rn.cfg.Email.Enabled = tc.emailOn
 			runs := newFakeRunsWith(reportRun(42))
 
 			err := rn.ReplyJob(sampleReply(42), runs)(t.Context())

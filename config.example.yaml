@@ -10,11 +10,11 @@
 # Paths are relative to the working directory; runtime outputs are kept together under .tests/,
 # adjust them here to match the environment when deploying (the install script does not force a rewrite).
 #
-# Business config (topics / targets / subscriptions / llm / mailer / server / storage / search / runtime)
+# Business config (topics / targets / subscriptions / llm / inbox / email / server / storage / search / runtime)
 # is stored entirely in the database and maintained through the web console - no config file edits and no environment variables:
 #   First initialization: the migrate subcommand, or the first start on an empty database, writes the built-in default config
 #   Reset config: stop the service → delete the database file → restart
-#   Sensitive data: the model API Key / SMTP authorization code are entered in the web console under "Settings" (stored encrypted);
+#   Sensitive data: the model API Key and the mailbox authorization code are entered in the web console (stored encrypted);
 #                   the encryption master key is injected through the environment variable INFOSENTINEL_ENCRYPT_KEY
 # ============================================================
 

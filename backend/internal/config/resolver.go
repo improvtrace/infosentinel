@@ -12,10 +12,16 @@ import (
 
 // 敏感数据名称。
 const (
-	NameLLMAPIKey    = "llm.api_key"
+	NameLLMAPIKey = "llm.api_key"
+	// NameEmailPassword is the authorization code of the mailbox account, shared
+	// by SMTP and IMAP unless NameEmailIMAPPassword is set.
+	NameEmailPassword = "email.password"
+	// NameEmailIMAPPassword is the code of the receiving mailbox when it is not
+	// the sending one; empty means the shared code.
+	NameEmailIMAPPassword = "email.imap.password"
+	// NameSMTPPassword is the code name of the mailer row from before delivery
+	// was split into channels; it is the fallback of NameEmailPassword.
 	NameSMTPPassword = "smtp.password"
-	// NameIMAPPassword is the password / authorization code of the mailbox that receives replies.
-	NameIMAPPassword = "imap.password"
 	// NameStoragePassword 是旧版单产物空间时代的登录密码名;仍作为
 	// 逐空间密码缺失时的回退(升级后无需重新录入密码)。
 	NameStoragePassword = "storage.password"
@@ -38,8 +44,8 @@ func SearchAPIKeyName(providerName string) string {
 //
 // 约定名称:
 //   - llm.api_key                模型 API Key
-//   - smtp.password              SMTP 授权码
-//   - imap.password              收信邮箱(回信深研)的 IMAP 密码/授权码
+//   - email.password             邮箱账号的授权码,发信与收信共用(回退旧版 smtp.password)
+//   - email.imap.password        收信邮箱与发件邮箱不同时,收信邮箱自己的授权码
 //   - storage.<space>.password   某产物空间的 SFTP/FTP 登录密码(回退 storage.password)
 //   - search.<name>.api_key      the key of one search endpoint (falls back to the
 //     type-level default search.<type>.api_key, then to llm.api_key on the same host)
@@ -63,16 +69,32 @@ func (r *Resolver) LLMAPIKey(ctx context.Context) (string, error) {
 	return r.ResolveWith(ctx, NameLLMAPIKey, "模型 API Key", "", true)
 }
 
-// SMTPPassword 返回 SMTP 密码/授权码(数据库密文)。
-func (r *Resolver) SMTPPassword(ctx context.Context) (string, error) {
-	return r.ResolveWith(ctx, NameSMTPPassword, "SMTP 密码/授权码", "", true)
+// EmailPassword returns the authorization code of the mailbox account: override
+// (a form value) → email.password → smtp.password, the name of the mailer row
+// from before delivery was split into channels, so a code saved then keeps working.
+func (r *Resolver) EmailPassword(ctx context.Context, override string, required bool) (string, error) {
+	v, err := r.ResolveWith(ctx, NameEmailPassword, "邮箱授权码", override, false)
+	if err != nil {
+		return "", err
+	}
+	if v != "" {
+		return v, nil
+	}
+	return r.ResolveWith(ctx, NameSMTPPassword, "邮箱授权码", "", required)
 }
 
-// IMAPPassword returns the password / authorization code of the mailbox that
-// receives replies. required is false when the caller only probes (the feature
-// may be disabled or the password not entered yet).
-func (r *Resolver) IMAPPassword(ctx context.Context, override string, required bool) (string, error) {
-	return r.ResolveWith(ctx, NameIMAPPassword, "IMAP 密码/授权码", override, required)
+// EmailIMAPPassword returns the code to log into the receiving mailbox: override
+// → email.imap.password when the receiving mailbox has its own code → the shared
+// code of the account. required is false when the caller only probes.
+func (r *Resolver) EmailIMAPPassword(ctx context.Context, override string, required bool) (string, error) {
+	v, err := r.ResolveWith(ctx, NameEmailIMAPPassword, "IMAP 授权码", override, false)
+	if err != nil {
+		return "", err
+	}
+	if v != "" {
+		return v, nil
+	}
+	return r.EmailPassword(ctx, "", required)
 }
 
 // StoragePassword 返回某产物空间的 SFTP/FTP 登录密码:override → 逐空间密文 →

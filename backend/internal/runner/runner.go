@@ -104,7 +104,7 @@ func (r *Runner) RecordedJob(sub repository.Subscription, runs repository.RunRep
 		return r.withSlot(slotKeys(sub), func() error {
 			return r.recorded(ctx, sub.Name, trigger, runs, func(ctx context.Context, runID int64) (*agent.Digest, []string, error) {
 				// The Message-ID encodes the record, so a reply to the report can be matched to it.
-				return r.RunTask(ctx, sub, pusher.MintMessageID(runID, r.cfg.Mailer.Smtp.From))
+				return r.RunTask(ctx, sub, pusher.MintMessageID(runID, r.cfg.Email.Address))
 			})
 		})
 	}
@@ -177,11 +177,11 @@ func (r *Runner) RunTask(ctx context.Context, sub repository.Subscription, messa
 	if err != nil {
 		return nil, nil, err
 	}
-	// 授权码在采集前解析:smtp 模式下缺授权码应当立即失败,而不是采集完才发现
-	var smtpPassword string
-	if r.cfg.Mailer.Type == repository.MailerTypeSMTP {
-		if smtpPassword, err = r.secrets.SMTPPassword(ctx); err != nil {
-			return nil, nil, fmt.Errorf("解析 SMTP 授权码: %w", err)
+	// 授权码在采集前解析:邮箱渠道开启时缺授权码应当立即失败,而不是采集完才发现
+	var emailPassword string
+	if r.cfg.Email.Enabled {
+		if emailPassword, err = r.secrets.EmailPassword(ctx, "", true); err != nil {
+			return nil, nil, fmt.Errorf("解析邮箱授权码: %w", err)
 		}
 	}
 	// 搜索服务每次运行重新构建:熔断按运行计,上一轮的失败不影响这一轮
@@ -265,40 +265,16 @@ func (r *Runner) RunTask(ctx context.Context, sub repository.Subscription, messa
 		return nil, nil, err
 	}
 
-	// 推送到全部目标:单个目标失败不影响其他目标,最后汇总报错;
-	// 站内信模式收集写入的产物 DSN,记入运行记录
-	var pushErrs []error
-	var artifacts []string
-	for _, ref := range sub.Targets {
-		target := r.cfg.TargetByName(ref)
-		if target == nil {
-			pushErrs = append(pushErrs, fmt.Errorf("推送目标 %q 不存在", ref))
-			continue
-		}
-		p, err := pusher.New(target, &r.cfg.Mailer, smtpPassword, r.spaces, sub.Space)
-		if err != nil {
-			pushErrs = append(pushErrs, err)
-			continue
-		}
-		res, err := p.Push(ctx, &pusher.Message{
-			Subscription: sub.Name,
-			Subject:      digest.Subject,
-			Body:         digest.Body,
-			MessageID:    messageID,
-			ReplyTo:      r.replyTo(),
-		})
-		if err != nil {
-			pushErrs = append(pushErrs, fmt.Errorf("推送到 %q: %w", ref, err))
-			continue
-		}
-		r.log.Infow("push completed",
-			"subscription", sub.Name, "target", ref, "detail", res.Detail)
-		artifacts = append(artifacts, res.Artifacts...)
-	}
-
+	artifacts, err := r.deliver(ctx, &sub, &pusher.Message{
+		Subscription: sub.Name,
+		Subject:      digest.Subject,
+		Body:         digest.Body,
+		MessageID:    messageID,
+		ReplyTo:      r.replyTo(),
+	}, emailPassword)
 	// 全部推送成功才持久化去重状态:失败重跑不会漏内容
-	if len(pushErrs) > 0 {
-		return digest, artifacts, fmt.Errorf("订阅 %q 推送未全部成功: %w", sub.Name, joinErrors(pushErrs))
+	if err != nil {
+		return digest, artifacts, err
 	}
 	for _, store := range stores {
 		if err := store.Save(time.Now()); err != nil {
@@ -312,6 +288,58 @@ func (r *Runner) RunTask(ctx context.Context, sub repository.Subscription, messa
 		"duration", time.Since(start).Round(time.Millisecond).String(),
 	)
 	return digest, artifacts, nil
+}
+
+// deliver hands a report to the delivery channels and returns the artifacts it
+// wrote. The inbox channel writes one copy to the artifact space of the
+// subscription; the email channel sends to every push target of it. Each channel
+// delivers on its own: a failing target does not stop the others, and the
+// errors are joined at the end. A report that reached nobody is an error: that
+// is a configuration problem (the inbox channel is on but the subscription has
+// no space, and email is off), not a success.
+func (r *Runner) deliver(ctx context.Context, sub *repository.Subscription, msg *pusher.Message, emailPassword string) ([]string, error) {
+	var errs []error
+	var artifacts []string
+	attempted := 0
+	if r.cfg.Inbox.Enabled && sub.Space != "" {
+		attempted++
+		res, err := pusher.NewInbox(r.spaces, sub.Space).Push(ctx, msg)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("inbox copy in space %q: %w", sub.Space, err))
+		} else {
+			r.log.Infow("push completed", "subscription", sub.Name, "channel", "inbox", "detail", res.Detail)
+			artifacts = append(artifacts, res.Artifacts...)
+		}
+	}
+	if r.cfg.Email.Enabled {
+		for _, ref := range sub.Targets {
+			attempted++
+			target := r.cfg.TargetByName(ref)
+			if target == nil {
+				errs = append(errs, fmt.Errorf("push target %q does not exist", ref))
+				continue
+			}
+			p, err := pusher.NewEmail(target, &r.cfg.Email, emailPassword)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			res, err := p.Push(ctx, msg)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("push to %q: %w", ref, err))
+				continue
+			}
+			r.log.Infow("push completed",
+				"subscription", sub.Name, "channel", "email", "target", ref, "detail", res.Detail)
+		}
+	}
+	if attempted == 0 {
+		errs = append(errs, errors.New("the report was delivered to no channel: the inbox channel needs an artifact space on the subscription, or the email channel must be on"))
+	}
+	if len(errs) > 0 {
+		return artifacts, fmt.Errorf("subscription %q was not fully delivered: %w", sub.Name, joinErrors(errs))
+	}
+	return artifacts, nil
 }
 
 // groupStatePaths 返回组内全部主题的去重状态文件路径(主题级,跨订阅共享)。

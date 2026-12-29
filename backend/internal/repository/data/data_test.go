@@ -68,8 +68,82 @@ func TestMigrateWritesBuiltinData(t *testing.T) {
 	if cfg.TargetByName("mailbox") == nil {
 		t.Error("内置推送目标 mailbox 缺失")
 	}
-	if cfg.LLM.BaseURL == "" || cfg.Mailer.Type != repository.MailerTypeInbox || len(cfg.Storage.Spaces) != 1 {
-		t.Errorf("全局设置不符: llm=%+v mailer=%+v storage=%+v", cfg.LLM, cfg.Mailer, cfg.Storage)
+	if cfg.LLM.BaseURL == "" || cfg.Email.Enabled || !cfg.Inbox.Enabled || len(cfg.Storage.Spaces) != 1 {
+		t.Errorf("全局设置不符: llm=%+v inbox=%+v email=%+v storage=%+v", cfg.LLM, cfg.Inbox, cfg.Email, cfg.Storage)
+	}
+}
+
+// legacyMailerRow is a "mailer" settings row as old builds stored it.
+func legacyMailerRow(deliveryType string) map[string]any {
+	return map[string]any{
+		"type": deliveryType,
+		"smtp": map[string]any{"host": "smtp.qq.com", "port": 465, "username": "", "from": "bot@qq.com", "ssl": nil},
+	}
+}
+
+// TestLoadConfigMapsLegacyMailer covers a database from before delivery was split
+// into channels: it has a "mailer" row and no "email" or "inbox" row.
+func TestLoadConfigMapsLegacyMailer(t *testing.T) {
+	cases := []struct {
+		name        string
+		legacyType  string
+		wantEmailOn bool
+	}{
+		{"smtp mode turns the email channel on", "smtp", true},
+		{"in-app mode keeps the email channel off", "站内信", false},
+		{"the value from before the rename", "dryrun", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTestData(t)
+			ctx := context.Background()
+			if err := d.PutSetting(ctx, legacyMailerKey, legacyMailerRow(tc.legacyType)); err != nil {
+				t.Fatalf("PutSetting: %v", err)
+			}
+			cfg, err := d.LoadConfig(ctx)
+			if err != nil {
+				t.Fatalf("LoadConfig: %v", err)
+			}
+			if cfg.Email.Enabled != tc.wantEmailOn {
+				t.Errorf("email channel enabled = %v, want %v", cfg.Email.Enabled, tc.wantEmailOn)
+			}
+			// The account and its servers carry over, and the preset fills the rest.
+			if cfg.Email.Address != "bot@qq.com" || cfg.Email.Smtp.Host != "smtp.qq.com" || cfg.Email.Imap.Host != "imap.qq.com" {
+				t.Errorf("SMTP account not carried over: %+v", cfg.Email)
+			}
+			if !cfg.Inbox.Enabled {
+				t.Error("the inbox channel should be on for a database from before the split")
+			}
+		})
+	}
+}
+
+// TestLoadConfigPrefersChannelRows makes sure a saved channel section wins over
+// the legacy row and over the default of the inbox channel.
+func TestLoadConfigPrefersChannelRows(t *testing.T) {
+	d := newTestData(t)
+	ctx := context.Background()
+	if err := d.PutSetting(ctx, legacyMailerKey, legacyMailerRow("站内信")); err != nil {
+		t.Fatalf("PutSetting: %v", err)
+	}
+	if err := d.PutSetting(ctx, settingEmail, repository.EmailConfig{
+		Enabled: true, Address: "new@example.com", Smtp: repository.SmtpConfig{Host: "smtp.example.com"},
+	}); err != nil {
+		t.Fatalf("PutSetting: %v", err)
+	}
+	if err := d.PutSetting(ctx, settingInbox, repository.InboxConfig{Enabled: false}); err != nil {
+		t.Fatalf("PutSetting: %v", err)
+	}
+
+	cfg, err := d.LoadConfig(ctx)
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if !cfg.Email.Enabled || cfg.Email.Address != "new@example.com" {
+		t.Errorf("the saved email section should win over the legacy row: %+v", cfg.Email)
+	}
+	if cfg.Inbox.Enabled {
+		t.Error("the saved inbox section should win over its default")
 	}
 }
 

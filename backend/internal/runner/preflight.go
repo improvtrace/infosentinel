@@ -53,9 +53,9 @@ func (r *PreflightReport) HasProblem() bool {
 
 // 预检项名称。
 const (
-	CheckLLM     = "模型服务"
-	CheckSearch  = "搜索服务"
-	CheckInbound = "收信邮箱"
+	CheckLLM       = "模型服务"
+	CheckSearch    = "搜索服务"
+	CheckEmailIMAP = "邮箱(收信)"
 )
 
 // preflightTimeout 限制预检总时长:预检在启动后执行,不应长时间占用。
@@ -70,30 +70,30 @@ func (r *Runner) Preflight(ctx context.Context) *PreflightReport {
 	report := &PreflightReport{At: time.Now(), Checks: []Check{}}
 	report.Checks = append(report.Checks, r.checkLLM(ctx))
 	report.Checks = append(report.Checks, r.checkSearch(ctx)...)
-	report.Checks = append(report.Checks, r.checkInbound(ctx))
+	report.Checks = append(report.Checks, r.checkEmailIMAP(ctx))
 	return report
 }
 
-// checkInbound logs into the mailbox that receives replies. The feature being
-// off, or its authorization code missing, counts as skipped rather than failed.
-func (r *Runner) checkInbound(ctx context.Context) Check {
-	if !r.cfg.Inbound.Enabled {
-		return skipped(CheckInbound, "未启用收信")
+// checkEmailIMAP logs into the mailbox that receives replies. Reply research
+// being off, or the authorization code missing, counts as skipped rather than failed.
+func (r *Runner) checkEmailIMAP(ctx context.Context) Check {
+	if !r.cfg.Email.Reply.Enabled {
+		return skipped(CheckEmailIMAP, "未启用回信深研")
 	}
-	password, err := r.secrets.IMAPPassword(ctx, "", false)
+	password, err := r.secrets.EmailIMAPPassword(ctx, "", false)
 	if err != nil {
-		return Check{Name: CheckInbound, Message: "解析授权码失败: " + err.Error()}
+		return Check{Name: CheckEmailIMAP, Message: "解析授权码失败: " + err.Error()}
 	}
 	if password == "" {
-		return skipped(CheckInbound, "未配置 IMAP 授权码")
+		return skipped(CheckEmailIMAP, "未配置邮箱授权码")
 	}
 
 	start := time.Now()
-	unseen, err := mailbox.Check(ctx, r.cfg.Inbound.Imap.MailboxConfig(password))
+	unseen, err := mailbox.Check(ctx, r.cfg.Email.Imap.MailboxConfig(r.cfg.Email.Address, password))
 	if err != nil {
-		return failed(CheckInbound, err, start)
+		return failed(CheckEmailIMAP, err, start)
 	}
-	return Check{Name: CheckInbound, OK: true, Message: fmt.Sprintf("连通正常,未读 %d 封", unseen), Duration: elapsed(start)}
+	return Check{Name: CheckEmailIMAP, OK: true, Message: fmt.Sprintf("连通正常,未读 %d 封", unseen), Duration: elapsed(start)}
 }
 
 // checkLLM 用一次最小对话请求验证模型配置与密钥。

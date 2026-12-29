@@ -111,11 +111,11 @@ func New(opt Options) (*Receiver, error) {
 // starts working as soon as it is.
 func defaultDial(cfg *repository.Config, secrets *config.Resolver) func(ctx context.Context) (mailbox.Mailbox, error) {
 	return func(ctx context.Context) (mailbox.Mailbox, error) {
-		password, err := secrets.IMAPPassword(ctx, "", true)
+		password, err := secrets.EmailIMAPPassword(ctx, "", true)
 		if err != nil {
 			return nil, fmt.Errorf("resolve IMAP authorization code: %w", err)
 		}
-		return mailbox.Dial(cfg.Inbound.Imap.MailboxConfig(password)), nil
+		return mailbox.Dial(cfg.Email.Imap.MailboxConfig(cfg.Email.Address, password)), nil
 	}
 }
 
@@ -152,9 +152,9 @@ func (r *Receiver) interval() time.Duration {
 	if r.pollInterval > 0 {
 		return r.pollInterval
 	}
-	secs := r.cfg.Inbound.PollIntervalSec
+	secs := r.cfg.Email.Reply.PollIntervalSec
 	if secs <= 0 {
-		secs = repository.DefaultInboundPollIntervalSec
+		secs = repository.DefaultReplyPollIntervalSec
 	}
 	return time.Duration(secs) * time.Second
 }
@@ -338,9 +338,8 @@ func admissibleSenders(cfg *repository.Config) map[string]bool {
 // ownAddresses lists the addresses this service sends from or answers to: the
 // sender, the reply address and the mailbox login when it is an address.
 func ownAddresses(cfg *repository.Config) map[string]bool {
-	inbound := cfg.Inbound
 	set := make(map[string]bool)
-	for _, raw := range []string{cfg.Mailer.Smtp.From, inbound.ReplyTo, inbound.Imap.Username} {
+	for _, raw := range []string{cfg.Email.Address, cfg.Email.Reply.ReplyTo, cfg.Email.Imap.Username} {
 		for _, addr := range addressList(raw) {
 			set[addr] = true
 		}

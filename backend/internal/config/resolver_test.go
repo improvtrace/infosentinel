@@ -223,41 +223,66 @@ func TestSearchAPIKeyNamelessEndpoint(t *testing.T) {
 	}
 }
 
-func TestIMAPPassword(t *testing.T) {
-	t.Run("stored value", func(t *testing.T) {
-		r := NewResolver(newFakeSecrets(map[string]string{NameIMAPPassword: "stored"}))
-		got, err := r.IMAPPassword(t.Context(), "", true)
-		if err != nil {
-			t.Fatalf("should not fail: %v", err)
-		}
-		if got != "stored" {
-			t.Errorf("IMAPPassword() = %q, want %q", got, "stored")
-		}
-	})
-
-	t.Run("override wins", func(t *testing.T) {
-		r := NewResolver(nil)
-		got, err := r.IMAPPassword(t.Context(), "form value", false)
-		if err != nil {
-			t.Fatalf("should not fail: %v", err)
-		}
-		if got != "form value" {
-			t.Errorf("IMAPPassword() = %q, want the override", got)
-		}
-	})
+func TestEmailPassword(t *testing.T) {
+	cases := []struct {
+		name     string
+		secrets  map[string]string
+		override string
+		want     string
+	}{
+		{"the stored code", map[string]string{NameEmailPassword: "stored"}, "", "stored"},
+		{"a form value wins", map[string]string{NameEmailPassword: "stored"}, "form value", "form value"},
+		{"a code stored before the channels were split", map[string]string{NameSMTPPassword: "legacy"}, "", "legacy"},
+		{"the new name wins over the old one", map[string]string{NameEmailPassword: "new", NameSMTPPassword: "legacy"}, "", "new"},
+		{"nothing stored", map[string]string{}, "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := NewResolver(newFakeSecrets(tc.secrets)).EmailPassword(t.Context(), tc.override, false)
+			if err != nil {
+				t.Fatalf("should not fail: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("EmailPassword() = %q, want %q", got, tc.want)
+			}
+		})
+	}
 
 	t.Run("missing and required", func(t *testing.T) {
-		r := NewResolver(newFakeSecrets(map[string]string{}))
-		if _, err := r.IMAPPassword(t.Context(), "", true); !errors.Is(err, ErrNotConfigured) {
+		if _, err := NewResolver(nil).EmailPassword(t.Context(), "", true); !errors.Is(err, ErrNotConfigured) {
 			t.Errorf("expected ErrNotConfigured, got %v", err)
 		}
 	})
+}
 
-	t.Run("missing and optional", func(t *testing.T) {
-		r := NewResolver(newFakeSecrets(map[string]string{}))
-		got, err := r.IMAPPassword(t.Context(), "", false)
-		if err != nil || got != "" {
-			t.Errorf("IMAPPassword() = %q, %v; want empty value and no error", got, err)
+func TestEmailIMAPPassword(t *testing.T) {
+	cases := []struct {
+		name     string
+		secrets  map[string]string
+		override string
+		want     string
+	}{
+		{"a form value wins", map[string]string{NameEmailIMAPPassword: "own", NameEmailPassword: "shared"}, "form value", "form value"},
+		{"the code of the receiving mailbox", map[string]string{NameEmailIMAPPassword: "own", NameEmailPassword: "shared"}, "", "own"},
+		{"the shared code when the mailbox has none", map[string]string{NameEmailPassword: "shared"}, "", "shared"},
+		{"the shared code stored under the old name", map[string]string{NameSMTPPassword: "legacy"}, "", "legacy"},
+		{"nothing stored", map[string]string{}, "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := NewResolver(newFakeSecrets(tc.secrets)).EmailIMAPPassword(t.Context(), tc.override, false)
+			if err != nil {
+				t.Fatalf("should not fail: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("EmailIMAPPassword() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	t.Run("missing and required", func(t *testing.T) {
+		if _, err := NewResolver(nil).EmailIMAPPassword(t.Context(), "", true); !errors.Is(err, ErrNotConfigured) {
+			t.Errorf("expected ErrNotConfigured, got %v", err)
 		}
 	})
 }

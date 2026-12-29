@@ -71,31 +71,38 @@ export default function Console() {
                 </td>
               </tr>
               <tr>
-                <td className="text-[12px] text-ghost">发送</td>
+                <td className="text-[12px] text-ghost">站内信</td>
                 <td>
-                  <span className="mono">{cfg.mailer.type}</span>
-                  {cfg.mailer.type === 'smtp' && (
-                    <span className="ml-2 text-dim">→ {cfg.mailer.smtp.host}:{cfg.mailer.smtp.port}</span>
-                  )}
-                  {cfg.mailer.type === '站内信' && (
-                    <span className="ml-2 text-[12px] text-ghost">
-                      报告存入订阅关联的产物空间({cfg.storage.spaces.map((sp) => sp.name).join('、')}),在界面在线查看
+                  {cfg.inbox?.enabled ? (
+                    <span>
+                      <span className="mono">启用</span>
+                      <span className="ml-2 text-[12px] text-ghost">
+                        报告存入订阅关联的产物空间({cfg.storage.spaces.map((sp) => sp.name).join('、')}),在界面在线查看
+                      </span>
                     </span>
+                  ) : (
+                    <span className="text-ghost">未启用</span>
                   )}
                 </td>
               </tr>
               <tr>
-                <td className="text-[12px] text-ghost">收信</td>
+                <td className="text-[12px] text-ghost">邮箱</td>
                 <td>
-                  {cfg.inbound?.enabled ? (
+                  {cfg.email?.enabled ? (
                     <>
-                      <span className="mono">{cfg.inbound.imap.host}:{cfg.inbound.imap.port}</span>
-                      <span className="ml-2 text-[12px] text-ghost">
-                        每 {cfg.inbound.poll_interval_sec} 秒轮询一次回信,深研步数上限 {cfg.inbound.research?.max_step}
-                      </span>
+                      <span className="mono">{cfg.email.address}</span>
+                      <span className="ml-2 text-dim">→ {cfg.email.smtp.host}:{cfg.email.smtp.port}</span>
+                      {cfg.email.reply?.enabled ? (
+                        <span className="ml-2 text-[12px] text-ghost">
+                          回信深研已启用:每 {cfg.email.reply.poll_interval_sec} 秒轮询 {cfg.email.imap.host}:{cfg.email.imap.port}
+                          ,深研步数上限 {cfg.email.reply.max_step}
+                        </span>
+                      ) : (
+                        <span className="ml-2 text-[12px] text-ghost">回信深研未启用(报告邮件不能回信追问)</span>
+                      )}
                     </>
                   ) : (
-                    <span className="text-ghost">未启用(报告邮件不能回信追问)</span>
+                    <span className="text-ghost">未启用</span>
                   )}
                 </td>
               </tr>
@@ -147,7 +154,7 @@ export default function Console() {
           <div className="card p-4">
             <div className="mb-1 text-[13px] font-medium">敏感数据</div>
             <p className="m-0 text-[12.5px] leading-relaxed text-ghost">
-              模型 API Key、搜索服务 API Key、SMTP 授权码与 IMAP 授权码在界面填写后加密入库(AES-256-GCM),数据库密文是唯一来源;
+              模型 API Key、搜索服务 API Key 与邮箱授权码在界面填写后加密入库(AES-256-GCM),数据库密文是唯一来源;
               <Link to="settings" className="text-accent no-underline hover:underline"> 前往全局设置 </Link>
               填写。
             </p>

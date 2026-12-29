@@ -141,16 +141,16 @@ func TestPreflight(t *testing.T) {
 	})
 }
 
-func TestPreflightInbound(t *testing.T) {
+func TestPreflightEmailIMAP(t *testing.T) {
 	withKey := func(secrets map[string]string) *config.Resolver {
 		secrets[config.NameLLMAPIKey] = "k"
 		return config.NewResolver(&fakeSecretRepo{values: secrets})
 	}
 	inboundCheck := func(rn *Runner) Check {
 		report := rn.Preflight(t.Context())
-		c, ok := checkByName(report, CheckInbound)
+		c, ok := checkByName(report, CheckEmailIMAP)
 		if !ok {
-			t.Fatalf("the report has no %q check: %+v", CheckInbound, report.Checks)
+			t.Fatalf("the report has no %q check: %+v", CheckEmailIMAP, report.Checks)
 		}
 		return c
 	}
@@ -165,9 +165,11 @@ func TestPreflightInbound(t *testing.T) {
 	t.Run("skipped without an authorization code", func(t *testing.T) {
 		base := newBackend(t, false)
 		rn := newPreflightRunner(base, base, withKey(map[string]string{}))
-		rn.cfg.Inbound = repository.InboundConfig{
+		rn.cfg.Email = repository.EmailConfig{
 			Enabled: true,
-			Imap:    repository.ImapConfig{Host: "imap.qq.com", Username: "bot@qq.com"},
+			Address: "bot@qq.com",
+			Imap:    repository.ImapConfig{Host: "imap.qq.com"},
+			Reply:   repository.ReplyConfig{Enabled: true},
 		}
 		if c := inboundCheck(rn); !c.Skipped || c.OK {
 			t.Errorf("want a skipped check, got %+v", c)
@@ -180,10 +182,12 @@ func TestPreflightInbound(t *testing.T) {
 		closed := httptest.NewServer(http.NotFoundHandler())
 		host, port := hostPort(t, closed.URL)
 		closed.Close()
-		rn := newPreflightRunner(base, base, withKey(map[string]string{config.NameIMAPPassword: "code"}))
-		rn.cfg.Inbound = repository.InboundConfig{
+		rn := newPreflightRunner(base, base, withKey(map[string]string{config.NameEmailPassword: "code"}))
+		rn.cfg.Email = repository.EmailConfig{
 			Enabled: true,
-			Imap:    repository.ImapConfig{Host: host, Port: port, Username: "bot@qq.com"},
+			Address: "bot@qq.com",
+			Imap:    repository.ImapConfig{Host: host, Port: port},
+			Reply:   repository.ReplyConfig{Enabled: true},
 		}
 		c := inboundCheck(rn)
 		if c.OK || c.Skipped || c.Message == "" {

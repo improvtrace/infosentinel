@@ -65,12 +65,12 @@ func TestResearchMaxStep(t *testing.T) {
 		want int
 	}{
 		{"configured budget", 45, 45},
-		{"unset falls back to the default", 0, repository.DefaultResearchMaxStep},
+		{"unset falls back to the default", 0, repository.DefaultReplyMaxStep},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := &repository.Config{}
-			cfg.Inbound.Research.MaxStep = tc.set
+			cfg.Email.Reply.MaxStep = tc.set
 			if got := researchMaxStep(cfg); got != tc.want {
 				t.Errorf("researchMaxStep = %d, want %d", got, tc.want)
 			}

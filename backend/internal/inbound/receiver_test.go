@@ -110,14 +110,11 @@ func testConfig() *repository.Config {
 		Targets: []repository.Target{
 			{Name: "mail", Type: "email", To: "Me@Example.com, Bob <bob@example.org>"},
 		},
-		Mailer: repository.MailerConfig{
-			Type: repository.MailerTypeSMTP,
-			Smtp: repository.SmtpConfig{From: "InfoSentinel <bot@qq.com>"},
-		},
-		Inbound: repository.InboundConfig{
+		Email: repository.EmailConfig{
 			Enabled: true,
+			Address: "InfoSentinel <bot@qq.com>",
 			Imap:    repository.ImapConfig{Host: "imap.qq.com", Username: "bot@qq.com"},
-			ReplyTo: "replies@qq.com",
+			Reply:   repository.ReplyConfig{Enabled: true, ReplyTo: "replies@qq.com"},
 		},
 	}
 }

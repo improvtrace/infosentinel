@@ -127,10 +127,10 @@ func Research(ctx context.Context, cfg *repository.Config, opt ResearchOptions) 
 // researchMaxStep returns the step budget of a research run; an unset value
 // falls back to the default.
 func researchMaxStep(cfg *repository.Config) int {
-	if cfg.Inbound.Research.MaxStep > 0 {
-		return cfg.Inbound.Research.MaxStep
+	if cfg.Email.Reply.MaxStep > 0 {
+		return cfg.Email.Reply.MaxStep
 	}
-	return repository.DefaultResearchMaxStep
+	return repository.DefaultReplyMaxStep
 }
 
 // logResearch records the elapsed time and the usage of the final model

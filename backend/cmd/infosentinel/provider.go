@@ -194,7 +194,7 @@ func newApp(
 	// startInbound builds and starts the reply receiver from the config; with
 	// the feature off there is nothing to run and nil is returned.
 	startInbound := func(c *repository.Config, rn *runner.Runner) (*inbound.Receiver, error) {
-		if !c.Inbound.Enabled {
+		if !c.Email.Reply.Enabled {
 			return nil, nil
 		}
 		rcv, err := inbound.New(inbound.Options{
@@ -210,8 +210,8 @@ func newApp(
 		}
 		rcv.Start()
 		lg.Infow("inbound receiver started",
-			"mailbox", c.Inbound.Imap.Username,
-			"poll_interval_sec", c.Inbound.PollIntervalSec)
+			"mailbox", c.Email.Imap.LoginName(c.Email.Address),
+			"poll_interval_sec", c.Email.Reply.PollIntervalSec)
 		return rcv, nil
 	}
 
@@ -346,18 +346,21 @@ func newApp(
 			if t == nil {
 				return errTargetNotFound(name)
 			}
-			pass, err := secrets.SMTPPassword(context.Background())
-			if errors.Is(err, config.ErrNotConfigured) && c.Mailer.Type != repository.MailerTypeSMTP {
-				err = nil // 站内信模式不需要授权码
+			var p pusher.Pusher
+			if c.Email.Enabled {
+				pass, err := secrets.EmailPassword(context.Background(), "", true)
+				if err != nil {
+					return fmt.Errorf("解析邮箱授权码: %w", err)
+				}
+				p, err = pusher.NewEmail(t, &c.Email, pass)
+				if err != nil {
+					return err
+				}
+			} else {
+				// Without the email channel the sample is written to an artifact space.
+				p = pusher.NewInbox(arts, testSpaceName(arts))
 			}
-			if err != nil {
-				return fmt.Errorf("解析 SMTP 授权码: %w", err)
-			}
-			p, err := pusher.New(t, &c.Mailer, pass, arts, testSpaceName(arts))
-			if err != nil {
-				return err
-			}
-			_, err = p.Push(context.Background(), &pusher.Message{
+			_, err := p.Push(context.Background(), &pusher.Message{
 				Subscription: "test",
 				Subject:      "InfoSentinel 测试邮件",
 				Body:         "这是一封来自 InfoSentinel Web 管理界面的测试邮件。\n\n收到它说明该推送目标配置正确。",
@@ -394,12 +397,16 @@ func newApp(
 			}
 			return fmt.Sprintf("模型连通正常,回复:%s", text), nil
 		},
-		TestMailer: func(ctx context.Context, mcfg repository.MailerConfig, password, to string) (string, error) {
-			if err := mcfg.Validate(); err != nil {
-				return "", err
+		TestEmail: func(ctx context.Context, ecfg repository.EmailConfig, password, to string) (string, error) {
+			// The form may be tested before the channel is switched on, so the
+			// account and its server are checked here rather than through the
+			// config validation. The defaults fill the servers of a known provider.
+			ecfg.FillDefaults()
+			if ecfg.Address == "" || ecfg.Smtp.Host == "" {
+				return "", errors.New("the mailbox address and the SMTP server are required")
 			}
 			mu.Lock()
-			c, arts := curCfg, curArts
+			c := curCfg
 			mu.Unlock()
 			if to == "" {
 				for _, tg := range c.Targets {
@@ -412,39 +419,45 @@ func newApp(
 			if to == "" {
 				return "", fmt.Errorf("未指定测试收件人:请填写收件邮箱或先配置一个 email 推送目标")
 			}
-			// 表单密钥优先,其次已保存密文;站内信模式不要求密码
-			pass, err := secrets.ResolveWith(ctx, config.NameSMTPPassword, "SMTP 密码/授权码", password, mcfg.Type == repository.MailerTypeSMTP)
+			// 表单授权码优先,其次已保存密文
+			pass, err := secrets.EmailPassword(ctx, password, true)
 			if err != nil {
 				return "", err
 			}
-			p, err := pusher.New(&repository.Target{Name: "test", Type: "email", To: to}, &mcfg, pass, arts, testSpaceName(arts))
+			p, err := pusher.NewEmail(&repository.Target{Name: "test", Type: "email", To: to}, &ecfg, pass)
 			if err != nil {
 				return "", err
 			}
 			res, err := p.Push(ctx, &pusher.Message{
 				Subscription: "test",
-				Subject:      "InfoSentinel 发送器测试邮件",
-				Body:         "这是一封来自 InfoSentinel Web 管理界面的**发送器测试邮件**。\n\n收到它说明全局发送器配置正确。",
+				Subject:      "InfoSentinel 邮箱测试邮件",
+				Body:         "这是一封来自 InfoSentinel Web 管理界面的**邮箱测试邮件**。\n\n收到它说明邮箱渠道配置正确。",
 			})
 			if err != nil {
 				return "", err
 			}
-			return res.Detail, nil
+			return "测试邮件已发送:" + res.Detail, nil
 		},
-		TestInbound: func(ctx context.Context, icfg repository.InboundConfig, password string) (string, error) {
-			// The form may be tested before the feature is switched on, so the
+		TestEmailIMAP: func(ctx context.Context, ecfg repository.EmailConfig, sharedCode, imapCode string) (string, error) {
+			// The form may be tested before reply research is switched on, so the
 			// fields are checked here rather than through the config validation.
-			if icfg.Imap.Host == "" || icfg.Imap.Username == "" {
-				return "", fmt.Errorf("imap host and username are required")
+			ecfg.FillDefaults()
+			if ecfg.Address == "" || ecfg.Imap.Host == "" {
+				return "", errors.New("the mailbox address and the IMAP server are required")
+			}
+			// A separate code of the receiving mailbox wins over the shared one typed in the form.
+			override := imapCode
+			if override == "" {
+				override = sharedCode
 			}
 			// Requests carry a one-second deadline: the test runs detached, with a bound of its own.
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inboundTestTimeout)
 			defer cancel()
-			pass, err := secrets.IMAPPassword(ctx, password, true)
+			pass, err := secrets.EmailIMAPPassword(ctx, override, true)
 			if err != nil {
 				return "", err
 			}
-			unseen, err := mailbox.Check(ctx, icfg.Imap.MailboxConfig(pass))
+			unseen, err := mailbox.Check(ctx, ecfg.Imap.MailboxConfig(ecfg.Address, pass))
 			if err != nil {
 				return "", err
 			}
