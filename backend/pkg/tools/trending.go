@@ -184,7 +184,11 @@ func fetchStories(ctx context.Context, client *http.Client, ids []int, limit int
 	defer cancel()
 
 	for _, id := range ids {
-		if len(out) >= limit {
+		// Goroutines append to out under mu, so its length is read under the same lock.
+		mu.Lock()
+		full := len(out) >= limit
+		mu.Unlock()
+		if full {
 			break
 		}
 		wg.Add(1)
